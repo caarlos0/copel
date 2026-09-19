@@ -185,6 +185,10 @@ class Copel:
             self._uc = self.ucs()[0]["numUC"]
         return self._uc
 
+    def all_ucs(self):
+        """The UC from .env if set, else every UC on the account."""
+        return [self._uc] if self._uc else [u["numUC"] for u in self.ucs()]
+
     def anos(self, uc):
         _, body = self._call("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
         return json.loads(body)
@@ -288,7 +292,7 @@ def _iso(ddmmyyyy):
 def sync(c, con):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
     year plus newer years), and upsert the current cycle's daily rows."""
-    ucs = [c.uc()] if c._uc else [u["numUC"] for u in c.ucs()]
+    ucs = c.all_ucs()
     inserted = updated = day_ins = day_upd = hour_days = 0
     for uc in ucs:
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
@@ -386,47 +390,58 @@ def cmd_sync(c):
 
 
 def cmd_consumo(c):
-    uc = c.uc()
-    rows = c.consumo_history(uc)
-    print(f"UC {uc} - monthly consumption\n")
-    print(f"{'month':>8}  {'kWh':>7}  {'invoice':>12}  {'days'}")
-    for m in rows:
-        print(f"{m['mesReferencia']:>8}  {m['consumoTotalMes']:>7.0f}  "
-              f"{m.get('valorFatura', ''):>12}  {len(m.get('consumoDia', []))}")
+    for i, uc in enumerate(c.all_ucs()):
+        rows = c.consumo_history(uc)
+        print(f"{chr(10) if i else ''}UC {uc} - monthly consumption\n")
+        print(f"{'month':>8}  {'kWh':>7}  {'invoice':>12}  {'days'}")
+        for m in rows:
+            print(f"{m['mesReferencia']:>8}  {m['consumoTotalMes']:>7.0f}  "
+                  f"{m.get('valorFatura', ''):>12}  {len(m.get('consumoDia', []))}")
 
 
 def cmd_json(c):
-    uc = c.uc()
-    print(json.dumps({"uc": uc, "consumo": c.consumo_history(uc)}, ensure_ascii=False, indent=2))
+    out = [{"uc": uc, "consumo": c.consumo_history(uc)} for uc in c.all_ucs()]
+    print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
 def cmd_csv(c):
-    uc = c.uc()
     w = csv.writer(sys.stdout)
-    w.writerow(["mesReferencia", "consumoTotalMes_kWh", "valorFatura",
+    w.writerow(["uc", "mesReferencia", "consumoTotalMes_kWh", "valorFatura",
                 "dataInicioFaturamento", "dataFimFaturamento"])
-    for m in c.consumo_history(uc):
-        w.writerow([m["mesReferencia"], m["consumoTotalMes"], m.get("valorFatura", ""),
-                    m.get("dataInicioFaturamento", ""), m.get("dataFimFaturamento", "")])
+    for uc in c.all_ucs():
+        for m in c.consumo_history(uc):
+            w.writerow([uc, m["mesReferencia"], m["consumoTotalMes"], m.get("valorFatura", ""),
+                        m.get("dataInicioFaturamento", ""), m.get("dataFimFaturamento", "")])
 
 
 def cmd_faturas(c):
     print(json.dumps(c.faturas(), ensure_ascii=False, indent=2))
 
 
+def _db_ucs(con, uc=None):
+    """UCs present in the db, or just `uc` when given (e.g. UC from .env)."""
+    if uc:
+        return [uc]
+    return [r[0] for r in con.execute(
+        "SELECT uc FROM consumo UNION SELECT uc FROM consumo_dia "
+        "UNION SELECT uc FROM consumo_hora ORDER BY uc")]
+
+
 def cmd_dia(c):
     con = db_connect()
-    rows = con.execute(
-        "SELECT data, consumo_kwh FROM consumo_dia ORDER BY data"
-    ).fetchall()
+    per_uc = [(uc, con.execute("SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
+                               (uc,)).fetchall()) for uc in _db_ucs(con, c._uc)]
     con.close()
-    if not rows:
+    per_uc = [(uc, rows) for uc, rows in per_uc if rows]
+    if not per_uc:
         print("no daily data yet - run 'sync' first")
         return
-    print(f"{'date':>12}  {'kWh':>5}")
-    for data, kwh in rows:
-        print(f"{data:>12}  {kwh:>5}")
-    print(f"\n{len(rows)} days, {sum(k for _, k in rows):.0f} kWh total")
+    for i, (uc, rows) in enumerate(per_uc):
+        print(f"{chr(10) if i else ''}UC {uc}\n")
+        print(f"{'date':>12}  {'kWh':>5}")
+        for data, kwh in rows:
+            print(f"{data:>12}  {kwh:>5}")
+        print(f"\n{len(rows)} days, {sum(k for _, k in rows):.0f} kWh total")
 
 
 def cmd_hora(c):
@@ -436,28 +451,28 @@ def cmd_hora(c):
     else:
         yd = datetime.date.today() - datetime.timedelta(days=1)
         d, m, y = yd.day, yd.month, yd.year
-    uc = c.uc()
-    rows = c.consumo_hora(uc, d, m, y)
     iso = f"{y:04d}-{m:02d}-{d:02d}"
-    print(f"UC {uc} - hourly {d:02d}/{m:02d}/{y}\n")
-    for r in rows:
-        print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
-    total = sum(r["consumo"] for r in rows)
-    print(f"\ntotal {total:.2f} kWh")
-    if total > 0:  # only store days that actually have hourly data
-        con = db_connect()
+    for i, uc in enumerate(c.all_ucs()):
+        rows = c.consumo_hora(uc, d, m, y)
+        print(f"{chr(10) if i else ''}UC {uc} - hourly {d:02d}/{m:02d}/{y}\n")
         for r in rows:
-            con.execute("""
-                INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
-                VALUES (?,?,?,?, datetime('now'))
-                ON CONFLICT(uc, data, hora) DO UPDATE SET
-                    consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
-            """, (uc, iso, r["hora"], r["consumo"]))
-        con.commit()
-        con.close()
-        print(f"stored in {DB_PATH}")
-    else:
-        print("(all zeros - not stored; this meter has no hourly resolution)")
+            print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
+        total = sum(r["consumo"] for r in rows)
+        print(f"\ntotal {total:.2f} kWh")
+        if total > 0:  # only store days that actually have hourly data
+            con = db_connect()
+            for r in rows:
+                con.execute("""
+                    INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
+                    VALUES (?,?,?,?, datetime('now'))
+                    ON CONFLICT(uc, data, hora) DO UPDATE SET
+                        consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
+                """, (uc, iso, r["hora"], r["consumo"]))
+            con.commit()
+            con.close()
+            print(f"stored in {DB_PATH}")
+        else:
+            print("(all zeros - not stored; this meter has no hourly resolution)")
 
 
 def _brl(s):
@@ -493,8 +508,12 @@ REPORT_HTML = r"""<!doctype html>
            border-radius: 10px; padding: 10px; }
   ul#insights { padding-left: 18px; } ul#insights li { margin: 6px 0; }
   .note { color: #9ca3af; font-size: 13px; }
+  #uc-pick { margin-top: 10px; font-size: 13px; color: #9ca3af; }
+  #uc-pick select { font: inherit; color: #e5e7eb; background: #111827; border: 1px solid #1f2937;
+                    border-radius: 6px; padding: 4px 8px; margin-left: 6px; }
 </style></head><body>
-<header><h1>Copel &mdash; energy consumption</h1><div id="sub"></div></header>
+<header><h1>Copel &mdash; energy consumption</h1><div id="sub"></div>
+  <label id="uc-pick" hidden>Consumer unit (UC)<select id="uc"></select></label></header>
 <main>
   <section id="cards" class="cards"></section>
   <section><h2>Insights</h2><ul id="insights"></ul></section>
@@ -511,50 +530,61 @@ REPORT_HTML = r"""<!doctype html>
 const DATA = __PAYLOAD__;
 const $ = id => document.getElementById(id);
 const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
-$("sub").textContent = "UC " + DATA.uc + " \u00b7 generated " + DATA.generated;
-DATA.summary.forEach(c => { const d = el("div", "card"); d.appendChild(el("div", "k", c.label)); d.appendChild(el("div", "v", c.value)); $("cards").appendChild(d); });
-DATA.insights.forEach(t => $("insights").appendChild(el("li", null, t)));
 const base = { responsive: true, maintainAspectRatio: false };
-new Chart($("monthly"), { data: { labels: DATA.monthly.map(m => m.label), datasets: [
-  { type: "bar", label: "kWh", data: DATA.monthly.map(m => m.kwh), backgroundColor: "#3b82f6", yAxisID: "y" },
-  { type: "line", label: "R$", data: DATA.monthly.map(m => m.cost), borderColor: "#ef4444", yAxisID: "y1" } ] },
-  options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
-  y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
-new Chart($("daily"), { type: "bar", data: { labels: DATA.daily.map(d => d.data),
-  datasets: [{ label: "kWh/day", data: DATA.daily.map(d => d.kwh), backgroundColor: "#10b981" }] }, options: base });
-if (DATA.hourlyProfile.some(v => v > 0)) {
-  new Chart($("hprofile"), { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
-    datasets: [{ label: "avg kWh by hour of day", data: DATA.hourlyProfile, backgroundColor: "#8b5cf6" }] }, options: base });
-  new Chart($("hseries"), { type: "line", data: { labels: DATA.hourlySeries.map(p => p.t),
-    datasets: [{ label: "kWh", data: DATA.hourlySeries.map(p => p.kwh), borderColor: "#8b5cf6", pointRadius: 0, borderWidth: 1 }] },
-    options: { ...base, scales: { x: { ticks: { maxTicksLimit: 12 } } } } });
-} else { $("hourly-section").appendChild(el("p", "note", "No hourly data stored yet - run sync a few times.")); }
-if (DATA.discrepancy.length) {
-  new Chart($("disc"), { type: "bar", data: { labels: DATA.discrepancy.map(d => d.data), datasets: [
-    { label: "daily (billed)", data: DATA.discrepancy.map(d => d.daily), backgroundColor: "#10b981" },
-    { label: "hourly sum", data: DATA.discrepancy.map(d => d.hourly), backgroundColor: "#8b5cf6" } ] }, options: base });
-} else { $("disc-section").appendChild(el("p", "note", "No overlapping daily+hourly days yet.")); }
+let charts = [];
+const chart = (id, cfg) => charts.push(new Chart($(id), cfg));
+
+function render(U) {
+  charts.forEach(ch => ch.destroy()); charts = [];
+  document.querySelectorAll("p.note.dyn").forEach(n => n.remove());
+  $("cards").replaceChildren(); $("insights").replaceChildren();
+  $("sub").textContent = "UC " + U.uc + " · generated " + DATA.generated;
+  U.summary.forEach(c => { const d = el("div", "card"); d.appendChild(el("div", "k", c.label)); d.appendChild(el("div", "v", c.value)); $("cards").appendChild(d); });
+  U.insights.forEach(t => $("insights").appendChild(el("li", null, t)));
+  chart("monthly", { data: { labels: U.monthly.map(m => m.label), datasets: [
+    { type: "bar", label: "kWh", data: U.monthly.map(m => m.kwh), backgroundColor: "#3b82f6", yAxisID: "y" },
+    { type: "line", label: "R$", data: U.monthly.map(m => m.cost), borderColor: "#ef4444", yAxisID: "y1" } ] },
+    options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
+    y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
+  chart("daily", { type: "bar", data: { labels: U.daily.map(d => d.data),
+    datasets: [{ label: "kWh/day", data: U.daily.map(d => d.kwh), backgroundColor: "#10b981" }] }, options: base });
+  if (U.hourlyProfile.some(v => v > 0)) {
+    chart("hprofile", { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
+      datasets: [{ label: "avg kWh by hour of day", data: U.hourlyProfile, backgroundColor: "#8b5cf6" }] }, options: base });
+    chart("hseries", { type: "line", data: { labels: U.hourlySeries.map(p => p.t),
+      datasets: [{ label: "kWh", data: U.hourlySeries.map(p => p.kwh), borderColor: "#8b5cf6", pointRadius: 0, borderWidth: 1 }] },
+      options: { ...base, scales: { x: { ticks: { maxTicksLimit: 12 } } } } });
+  } else { $("hourly-section").appendChild(el("p", "note dyn", "No hourly data stored yet - run sync a few times.")); }
+  if (U.discrepancy.length) {
+    chart("disc", { type: "bar", data: { labels: U.discrepancy.map(d => d.data), datasets: [
+      { label: "daily (billed)", data: U.discrepancy.map(d => d.daily), backgroundColor: "#10b981" },
+      { label: "hourly sum", data: U.discrepancy.map(d => d.hourly), backgroundColor: "#8b5cf6" } ] }, options: base });
+  } else { $("disc-section").appendChild(el("p", "note dyn", "No overlapping daily+hourly days yet.")); }
+}
+
+const pick = $("uc");
+DATA.ucs.forEach(u => pick.appendChild(new Option(u.uc, u.uc)));
+$("uc-pick").hidden = DATA.ucs.length < 2;
+const byUc = uc => DATA.ucs.find(u => u.uc === uc);
+const fromHash = () => byUc(new URLSearchParams(location.hash.slice(1)).get("uc"));
+const show = U => { pick.value = U.uc; render(U); };
+pick.addEventListener("change", () => { location.hash = "uc=" + pick.value; });
+window.addEventListener("hashchange", () => { const U = fromHash(); if (U) show(U); });
+show(fromHash() || DATA.ucs[0]);
 </script></body></html>"""
 
 
-def cmd_report(c):
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "copel-report.html")
-    con = db_connect()
-    uc_row = con.execute("SELECT uc FROM consumo LIMIT 1").fetchone()
-    if not uc_row:
-        con.close()
-        print("no data yet - run 'sync' first")
-        return
-    uc = uc_row[0]
+def _report_uc(con, uc):
+    """Charts, insights and summary cards for one UC."""
     monthly = [{"label": r[0], "ano": r[1], "mes": r[2], "kwh": r[3], "cost": _brl(r[4])}
                for r in con.execute("SELECT mes_referencia, ano, mes, consumo_kwh, valor_fatura "
-                                     "FROM consumo ORDER BY ano, mes")]
+                                     "FROM consumo WHERE uc = ? ORDER BY ano, mes", (uc,))]
     daily = [{"data": r[0], "kwh": r[1]} for r in
-             con.execute("SELECT data, consumo_kwh FROM consumo_dia ORDER BY data")]
-    hourly_rows = con.execute("SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data, hora").fetchall()
+             con.execute("SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data", (uc,))]
+    hourly_rows = con.execute("SELECT data, hora, consumo_kwh FROM consumo_hora "
+                              "WHERE uc = ? ORDER BY data, hora", (uc,)).fetchall()
     hsum = {r[0]: round(r[1], 2) for r in
-            con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora GROUP BY data")}
-    con.close()
+            con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora WHERE uc = ? GROUP BY data", (uc,))}
 
     prof, cnt = [0.0] * 24, [0] * 24
     for _, hora, k in hourly_rows:
@@ -614,17 +644,34 @@ def cmd_report(c):
     if hsum:
         summary.append({"label": "Hourly days", "value": str(len(hsum))})
 
-    payload = {
+    return {
         "uc": uc,
-        "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "monthly": monthly, "daily": daily, "hourlyProfile": hourly_profile,
         "hourlySeries": hourly_series, "discrepancy": disc,
         "insights": insights, "summary": summary,
     }
+
+
+def cmd_report(c):
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "copel-report.html")
+    con = db_connect()
+    ucs = [_report_uc(con, uc) for uc in _db_ucs(con, c._uc)]
+    con.close()
+    ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
+    if not ucs:
+        print("no data yet - run 'sync' first")
+        return
+    payload = {
+        "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "ucs": ucs,
+    }
     html = REPORT_HTML.replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False))
     with open(out, "w") as f:
         f.write(html)
-    print(f"wrote {out} ({len(monthly)} months, {len(daily)} days, {len(hsum)} hourly days)")
+    print(f"wrote {out}")
+    for u in ucs:
+        print(f"  UC {u['uc']}: {len(u['monthly'])} months, {len(u['daily'])} days, "
+              f"{len({p['t'][:10] for p in u['hourlySeries']})} hourly days")
 
 
 if __name__ == "__main__":

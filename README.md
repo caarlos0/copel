@@ -56,7 +56,7 @@ python3 copel.py report [file]   # self-contained HTML report with charts
 python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
-python3 copel.py json            # monthly history as JSON (for dashboards)
+python3 copel.py json            # monthly history as JSON, one entry per UC
 python3 copel.py csv > out.csv   # monthly history as CSV
 python3 copel.py faturas         # invoices
 ```
@@ -64,6 +64,15 @@ python3 copel.py faturas         # invoices
 `report` reads `copel.sqlite` and writes `copel-report.html` (Chart.js via CDN):
 monthly usage & cost, daily usage, hourly profile and series, a daily-vs-hourly
 discrepancy chart, and computed insights (peaks, average cost, year-over-year).
+
+### Multiple consumer units (UCs)
+
+With no `UC` in `.env`, every command covers every UC on the account: `sync`
+stores each one (rows are keyed by `uc`), `consumo`, `dia` and `hora` print one
+block per UC, `csv` has a leading `uc` column, and `json` is a list of
+`{"uc", "consumo"}` objects. The report embeds all UCs and shows a selector to
+switch between them (the choice is kept in the URL, e.g. `copel-report.html#uc=123456`).
+Set `UC=` in `.env` to restrict everything to a single unit.
 
 Query the database directly for dashboards:
 
