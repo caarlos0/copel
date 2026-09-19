@@ -19,6 +19,67 @@ in pt-BR too (`1.234,5`, `dd/mm/aaaa`, `R$ 1.204,58`).
 Everything else stays in **English**: code, identifiers, comments, docstrings,
 this file, the README, and commit messages.
 
+## Report design
+
+The HTML report follows a **clean minimalist** system: light and airy, white
+surfaces, soft grey borders, a restrained greyscale palette with **one** accent
+colour, and generous editorial whitespace. When in doubt, remove elements
+instead of adding them. Do not introduce styles outside this system.
+
+Tokens live in `:root` in `REPORT_HTML`; use them, don't hardcode:
+
+- greyscale `--ink #0f172a` (17.4:1 on white), `--ink-2 #475569` (8.6:1),
+  `--ink-3 #64748b` (5.6:1, smallest text only); surfaces `--bg #fbfbfc` /
+  `--surface #ffffff`; `--border #e6e8ec`
+- the one accent is `--accent #0e7490` (5.0:1) — figures, links, list markers
+- `--ocean` is a cool gradient `#1e3a8a → #0d9488`, reserved for **data fills**
+  and the header rule. It is not a second accent; never use it for text or
+  chrome. Highlighting inside a chart (outlier days) uses ink, not a new hue.
+- `--radius: 16px`, two stacked elevation shadows (`--shadow-1`, `--shadow-2`),
+  `--mono` (JetBrains Mono) for everything
+
+Layout is a **single centred column, max 720px** (`.wrap`), with sections
+separated by large vertical rhythm rather than rules or boxes. Keep contrast
+accessible: any new colour needs ≥4.5:1 on white, checked, and noted like the
+tokens above.
+
+Verify visually before calling a change done — render it and look at it:
+
+```sh
+python3 copel.py report
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
+  --disable-gpu --virtual-time-budget=9000 --window-size=1200,1500 \
+  --screenshot=/tmp/s.png "file://$PWD/copel-report.html"
+```
+
+To catch JS errors (a broken chart renders as blank, not as a failure), wrap the
+script in `try/catch` writing to `document.title` and read it back with
+`--dump-dom`. A Node DOM stub is not enough: it stubs `Chart` and misses whole
+classes of error, like `Chart.defaults.scales.category.grid` being undefined
+until the first merge (use `Chart.defaults.set(...)`).
+
+### Printing
+
+Printing must produce **exactly one A4 page**. The `@media print` block shrinks
+type and spacing, drops shadows, reflows the card grids, and hides the
+historical and exploratory charts — they are for reading on screen.
+
+Chart.js sizes its canvases for the screen and **cannot repaint them before the
+print snapshot**: `beforeprint` fires before print CSS applies, and even from
+the `matchMedia("print")` change event an explicit `resize()` leaves the bitmap
+at its screen size. So print CSS scales the existing bitmaps down instead
+(fixed `height`, `width: auto`, which keeps their aspect ratio). Don't replace
+this with a JS resize hook.
+
+Check the page count after any change to the report, on real and sparse data:
+
+```sh
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
+  --disable-gpu --no-pdf-header-footer --print-to-pdf=/tmp/r.pdf \
+  --virtual-time-budget=9000 "file://$PWD/copel-report.html"
+qpdf --show-npages /tmp/r.pdf     # must be 1
+```
+
 ## TL;DR of the working flow
 
 Everything works from **CPF + password alone** — no device capture needed:
