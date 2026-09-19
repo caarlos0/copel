@@ -11,8 +11,9 @@ Secrets:
 
 Usage:
   python3 copel.py sync           incremental update of copel.sqlite (default)
+  python3 copel.py dia            daily kWh stored in the db (table)
   python3 copel.py consumo        monthly consumption history from the API (table)
-  python3 copel.py json           full history as JSON (for dashboards)
+  python3 copel.py json           full monthly history as JSON (for dashboards)
   python3 copel.py faturas        invoices
   python3 copel.py csv > out.csv  monthly history as CSV
 """
@@ -106,14 +107,24 @@ class Copel:
         return json.loads(body)
 
     def consumo_ano(self, uc, ano):
-        """Monthly consumption for one year. Each item may carry a daily
-        breakdown in consumoDia (empty unless the UC is in the REI GCP program)."""
+        """Monthly consumption for one year."""
         _, body = self._call(
             "GET",
             f"{CFG['base_api']}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
             chave=self.chave,
         )
         return json.loads(body).get("dadosConsumo", [])
+
+    def consumo_diario(self, uc):
+        """Per-day kWh for the current billing cycle. Returns a list of
+        {"data": "DD/MM/YYYY", "consumo": kWh}. Run regularly to accumulate a
+        full daily history (the endpoint only exposes the open cycle)."""
+        _, body = self._call(
+            "GET",
+            f"{CFG['base_www']}/v2/smart/consumo/mensal/{uc}/atual/listar",
+            chave=self.chave,
+        )
+        return json.loads(body).get("consumos", [])
 
     def consumo_history(self, uc):
         rows = []
@@ -155,6 +166,15 @@ def db_connect():
             PRIMARY KEY (uc, mes_referencia)
         )
     """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS consumo_dia (
+            uc          TEXT NOT NULL,
+            data        TEXT NOT NULL,             -- ISO YYYY-MM-DD
+            consumo_kwh REAL,
+            updated_at  TEXT DEFAULT (datetime('now')),
+            PRIMARY KEY (uc, data)
+        )
+    """)
     con.commit()
     return con
 
@@ -164,12 +184,16 @@ def _mes_ano(mes_referencia):
     return int(mes), int(ano)
 
 
+def _iso(ddmmyyyy):
+    d, m, y = ddmmyyyy.split("/")
+    return f"{y}-{m}-{d}"
+
+
 def sync(c, con):
-    """Upsert monthly rows for every UC. Re-fetches only the latest stored
-    year (to catch new/updated months) plus any newer year; older complete
-    years are left untouched."""
+    """Upsert monthly rows for every UC (re-fetching only the latest stored
+    year plus newer years), and upsert the current cycle's daily rows."""
     ucs = [_default_uc(c)] if CFG.get("uc") else [u["numUC"] for u in c.ucs()]
-    inserted = updated = 0
+    inserted = updated = day_ins = day_upd = 0
     for uc in ucs:
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
         max_year = row[0]
@@ -205,19 +229,40 @@ def sync(c, con):
                 """, (uc, m["mesReferencia"], year, mes, m.get("consumoTotalMes"),
                       m.get("valorFatura"), m.get("dataInicioFaturamento"),
                       m.get("dataFimFaturamento"), len(m.get("consumoDia", [])), raw))
+
+        # daily consumption for the current cycle
+        for d in c.consumo_diario(uc):
+            iso = _iso(d["data"])
+            kwh = d.get("consumo")
+            existing = con.execute(
+                "SELECT consumo_kwh FROM consumo_dia WHERE uc = ? AND data = ?", (uc, iso)
+            ).fetchone()
+            if existing is None:
+                day_ins += 1
+            elif existing[0] != kwh:
+                day_upd += 1
+            else:
+                continue
+            con.execute("""
+                INSERT INTO consumo_dia (uc, data, consumo_kwh, updated_at)
+                VALUES (?,?,?, datetime('now'))
+                ON CONFLICT(uc, data) DO UPDATE SET
+                    consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
+            """, (uc, iso, kwh))
         con.commit()
-    return ucs, inserted, updated
+    return ucs, (inserted, updated), (day_ins, day_upd)
 
 
 def cmd_sync(c):
     con = db_connect()
-    ucs, inserted, updated = sync(c, con)
-    total = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
-    latest = con.execute("SELECT MAX(ano || '-' || substr('0'||mes,-2)) FROM consumo").fetchone()[0]
+    ucs, (m_ins, m_upd), (d_ins, d_upd) = sync(c, con)
+    months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
+    days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
+    last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
     con.close()
     print(f"synced UCs: {', '.join(ucs)}")
-    print(f"new months: {inserted}, updated: {updated}, total in db: {total}")
-    print(f"latest month stored: {latest}")
+    print(f"monthly: +{m_ins} new, {m_upd} updated ({months} total)")
+    print(f"daily:   +{d_ins} new, {d_upd} updated ({days} total, latest {last_day})")
     print(f"db: {DB_PATH}")
 
 
@@ -250,8 +295,23 @@ def cmd_faturas(c):
     print(json.dumps(c.faturas(), ensure_ascii=False, indent=2))
 
 
+def cmd_dia(c):
+    con = db_connect()
+    rows = con.execute(
+        "SELECT data, consumo_kwh FROM consumo_dia ORDER BY data"
+    ).fetchall()
+    con.close()
+    if not rows:
+        print("no daily data yet - run 'sync' first")
+        return
+    print(f"{'date':>12}  {'kWh':>5}")
+    for data, kwh in rows:
+        print(f"{data:>12}  {kwh:>5}")
+    print(f"\n{len(rows)} days, {sum(k for _, k in rows):.0f} kWh total")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
     c = Copel()
-    {"sync": cmd_sync, "consumo": cmd_consumo, "json": cmd_json,
+    {"sync": cmd_sync, "dia": cmd_dia, "consumo": cmd_consumo, "json": cmd_json,
      "csv": cmd_csv, "faturas": cmd_faturas}.get(cmd, cmd_sync)(c)

@@ -1,0 +1,32 @@
+# Captured traffic. Contains auth tokens, CPF and account numbers. Never commit.
+captures/
+*.mitm
+*.flows
+
+# Local credentials.
+.env
+.env.*
+!.env.example
+config.json
+rc_entries.json
+copel.sqlite
+
+# Build output.
+/copel
+/dist/
+
+# Downloaded app packages and anything extracted from them.
+*.apk
+*.xapk
+*.apks
+*.aab
+apk/
+
+# Python.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS.
+.DS_Store
