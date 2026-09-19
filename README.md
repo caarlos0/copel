@@ -32,6 +32,21 @@ Tests are standard-library `unittest` and need no account or network:
 uv run python -m unittest discover -s tests
 ```
 
+## Install
+
+Running from a clone with `uv run copel ...` needs no install. Otherwise, grab
+a wheel from the [releases](https://github.com/caarlos0/copel/releases):
+
+```sh
+uv tool install copel-*.whl
+```
+
+Or use the image, mounting the directory that holds your `.env` and `copel.db`:
+
+```sh
+docker run --rm -v "$PWD:/data" ghcr.io/caarlos0/copel sync
+```
+
 ## Setup
 
 1. Create your `.env` and fill in your Copel login:
@@ -161,6 +176,20 @@ src/copel/
   report.py     builds the report payload and fills the template
   report.html   the report template, with __PAYLOAD__ swapped in
   cli.py        command dispatch and the commands themselves
+```
+
+## Releasing
+
+Tagging `v*` runs [GoReleaser](https://goreleaser.com), which publishes a wheel,
+an sdist, and a multi-arch image to `ghcr.io/caarlos0/copel`.
+
+The wheel version comes from `pyproject.toml`, so a `before` hook stamps it with
+the tag (`uv version`) at build time. That rewrites `pyproject.toml` and
+`uv.lock` — throwaway in CI, but after a local build run:
+
+```sh
+goreleaser release --snapshot --clean --skip=sign,publish
+git checkout -- pyproject.toml uv.lock
 ```
 
 ## License

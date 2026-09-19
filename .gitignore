@@ -32,3 +32,5 @@ venv/
 
 # macOS.
 .DS_Store
+# GoReleaser.
+dist/

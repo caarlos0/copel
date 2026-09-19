@@ -26,6 +26,40 @@ uvx ruff check --select F,E9 src/           # catches undefined names after a mo
 Paths are resolved against the **current working directory**, so run the
 commands from the project directory.
 
+## Releasing
+
+GoReleaser publishes a wheel, an sdist, and a multi-arch image on `v*` tags.
+CI is `.github/workflows/{ci,release}.yml`, all actions SHA-pinned. The config
+is **OSS-compatible** — keep it that way, and validate with the OSS schema, not
+`schema-pro.json`:
+
+```sh
+goreleaser release --snapshot --clean --skip=sign,publish
+git checkout -- pyproject.toml uv.lock     # the before hook rewrites both
+```
+
+Things that cost time to work out, so don't rediscover them:
+
+- **The `uv` builder only does `buildmode: wheel|sdist`.** There is no native
+  binary; the only supported target is `none-any`.
+- **The wheel version comes from `pyproject.toml`, not the tag.** A `before`
+  hook runs `uv version` to stamp it. Snapshots can't use `{{ .Version }}`
+  (`0.0.0-SNAPSHOT-abc` is not PEP 440), hence the `.dev0+{{ .ShortCommit }}`
+  branch. Prerelease tags are fine: `0.2.0-rc1` normalises to `0.2.0rc1`.
+- **The Docker build context is a temp dir laid out as `<os>/<arch>/<file>`**,
+  and it does *not* contain the source tree. So the Dockerfile needs
+  `ARG TARGETPLATFORM` + `COPY $TARGETPLATFORM/*.whl`. A bare `COPY *.whl`
+  matches nothing and buildx reports it as *succeeding*, failing later at `pip
+  install` with `Invalid wheel filename (wrong number of parts): '*'`.
+- **SBOMs can't cover wheels.** The `artifacts` selectors map to Go artifact
+  types only — `binary` is `Binary|UploadableBinary|UniversalBinary`, so the
+  `Wheel` and `Source Dist` types match nothing and the pipe silently logs
+  "no artifacts matching current filters". Don't add an `sboms` block back.
+- **`before.hooks` must use the plain string form**; the `- cmd:` object form
+  is Pro-only.
+- The lint gate is `--select F,E9` on purpose. The wider rule set flags
+  pre-existing style issues; cleaning those up is a separate change.
+
 ## Language
 
 Anything a user reads must be in **Brazilian Portuguese (pt-BR)**: the HTML

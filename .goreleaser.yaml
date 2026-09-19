@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# vim: set ts=2 sw=2 tw=0 fo=cnqoj
+
+version: 2
+project_name: copel
+
+# The wheel version comes from pyproject.toml, so stamp it with the tag before
+# building. PEP 440 has no room for GoReleaser's snapshot suffix, so snapshots
+# become a .dev release instead.
+before:
+  hooks:
+    - uv version {{ if .IsSnapshot }}{{ .Major }}.{{ .Minor }}.{{ .Patch }}.dev0+{{ .ShortCommit }}{{ else }}{{ .Version }}{{ end }}
+
+builds:
+  - id: wheel
+    builder: uv
+    buildmode: wheel
+  - id: sdist
+    builder: uv
+    buildmode: sdist
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+dockers_v2:
+  - images:
+      - ghcr.io/caarlos0/copel
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    ids: [wheel]
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: "Unofficial client for Copel's mobile API"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: "{{ .GitURL }}"
+      org.opencontainers.image.licenses: MIT
+
+# No sboms: the SBOM pipe has no artifact selector that matches wheels or
+# sdists (`binary` only matches Binary/UploadableBinary/UniversalBinary), and
+# this is a pure-Python package with no dependencies anyway.
+
+signs:
+  - cmd: cosign
+    signature: "${artifact}.bundle"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+    output: true
+
+release:
+  footer: >-
+
+    ---
+
+    Released by [GoReleaser](https://github.com/goreleaser/goreleaser).
