@@ -96,8 +96,9 @@ Both feeds are windowed, so run `sync` regularly (for example a daily
 
 - **daily** is exposed only for the current open billing cycle (~last 20-30 days).
 - **hourly** is a lagged, rolling window (roughly the previous ~2 weeks); `sync`
-  looks back `HOURLY_LOOKBACK_DAYS` (45) and stores each day once it appears.
-  Some meters report daily totals only, so hourly may be empty.
+  looks back `HOURLY_LOOKBACK_DAYS` (21) and stores each day once it appears.
+  Days older than the window never come back, so a longer lookback only costs
+  requests. Some meters report daily totals only, so hourly may be empty.
 
 ## Database
 
