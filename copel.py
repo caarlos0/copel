@@ -5,9 +5,13 @@ Mints a session from CPF + password and reads consumption data directly from
 Copel's API. Certificate pinning lives in the app, not the server, so a plain
 HTTPS client works.
 
-Secrets:
-  config.json  static app values + this account's copelId/deviceId (gitignored)
-  .env         CPF and PASS (gitignored)
+Configuration lives entirely in .env (gitignored):
+  CPF         your login document
+  PASS        your login password
+  DEVICE_ID   optional; a synthetic one is generated and persisted in
+              .copel_state.json on first run
+  COPEL_ID    optional; derived from the device id when omitted
+  UC          optional; auto-discovered when omitted
 
 Usage:
   python3 copel.py sync           incremental update of copel.sqlite (default)
@@ -21,6 +25,7 @@ Usage:
 import csv
 import json
 import os
+import secrets
 import sqlite3
 import sys
 import urllib.error
@@ -28,6 +33,15 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(ROOT, "copel.sqlite")
+STATE_PATH = os.path.join(ROOT, ".copel_state.json")
+
+# Static values shared by every install of the Copel app (v4.7.0), extracted
+# from the public APK and its Firebase Remote Config. Not account secrets.
+BASE_WWW = "https://www.copel.com/mblweb/ws/rest"
+BASE_API = "https://api.copel.com/appcopel/dis/mbl/mbl-rei-api"
+BASE_AUTH = "https://api.copel.com/appcopel/hol/pcm/pcm-auth-api"
+BASIC = "Basic bWJsYXBwMjU6QHI0KmEmVTNDTGN1TG8="
+X_API_KEY = "maN6gxYo1PKnJYR1T5wMc1KJ3AHS3GhwJj2mkwinG05TuI1E"
 
 
 def _load_env():
@@ -42,20 +56,38 @@ def _load_env():
     return env
 
 
-CFG = json.load(open(os.path.join(ROOT, "config.json")))
 ENV = _load_env()
-CPF = ENV.get("CPF") or os.environ.get("CPF")
-PASS = ENV.get("PASS") or os.environ.get("PASS")
+
+
+def _cfg(key):
+    return ENV.get(key) or os.environ.get(key)
+
+
+def _load_state():
+    if os.path.exists(STATE_PATH):
+        return json.load(open(STATE_PATH))
+    return {}
+
+
+def _save_state(state):
+    json.dump(state, open(STATE_PATH, "w"), indent=2)
+
+
+CPF = _cfg("CPF")
+PASS = _cfg("PASS")
 
 
 class Copel:
     def __init__(self):
         self._chave = None
+        self._device_id = _cfg("DEVICE_ID")
+        self._copel_id = _cfg("COPEL_ID")
+        self._uc = _cfg("UC")
 
     def _headers(self, chave=None):
         h = {
-            "authorization": CFG["basic"],
-            "x-api-key": CFG["x_api_key"],
+            "authorization": BASIC,
+            "x-api-key": X_API_KEY,
             "accept": "application/json",
             "content-type": "application/json; charset=utf-8",
             "accept-encoding": "identity",
@@ -77,14 +109,52 @@ class Copel:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode("utf-8", "replace")
 
+    def _register(self, device_id):
+        """Register a device and return its copelId. A synthetic (random)
+        deviceId registers fine without a push token; the returned copelId is
+        paired with it and used to authenticate the account."""
+        _, body = self._call(
+            "POST",
+            f"{BASE_WWW}/app/v3/dispositivo/registrar",
+            {"deviceId": device_id, "so": "I", "notificacao": False, "token": ""},
+        )
+        data = json.loads(body)
+        if not data.get("copelId"):
+            raise SystemExit(f"device registration failed: {body[:200]}")
+        return data["copelId"]
+
+    @property
+    def device_id(self):
+        """A device id registered to Copel. Taken from .env, else a persisted
+        synthetic one, else generated once and saved to .copel_state.json."""
+        if self._device_id:
+            return self._device_id
+        state = _load_state()
+        if state.get("device_id"):
+            self._device_id = state["device_id"]
+            self._copel_id = self._copel_id or state.get("copel_id")
+            return self._device_id
+        device_id = secrets.token_hex(32)
+        copel_id = self._register(device_id)
+        self._device_id, self._copel_id = device_id, copel_id
+        _save_state({"device_id": device_id, "copel_id": copel_id})
+        return device_id
+
+    @property
+    def copel_id(self):
+        """Account/device id paired with device_id (returned by registration)."""
+        if not self._copel_id:
+            self._copel_id = self._register(self.device_id)
+        return self._copel_id
+
     def login(self):
         """Mint a fresh chave-acesso from CPF + password."""
         if not (CPF and PASS):
             raise SystemExit("Set CPF and PASS in .env")
         status, body = self._call(
             "POST",
-            f"{CFG['base_auth']}/auth/authorize",
-            {"documento": CPF, "copelId": CFG["copel_id"], "deviceId": CFG["device_id"], "senha": PASS},
+            f"{BASE_AUTH}/auth/authorize",
+            {"documento": CPF, "copelId": self.copel_id, "deviceId": self.device_id, "senha": PASS},
         )
         data = json.loads(body)
         if status != 200 or not data.get("chaveAcesso"):
@@ -99,18 +169,24 @@ class Copel:
         return self._chave
 
     def ucs(self):
-        _, body = self._call("GET", f"{CFG['base_www']}/uc/v3/listar", chave=self.chave)
+        _, body = self._call("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave)
         return json.loads(body).get("listaUcs", [])
 
+    def uc(self):
+        """Consumer unit. From .env if set, else the first UC on the account."""
+        if not self._uc:
+            self._uc = self.ucs()[0]["numUC"]
+        return self._uc
+
     def anos(self, uc):
-        _, body = self._call("GET", f"{CFG['base_api']}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
+        _, body = self._call("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
         return json.loads(body)
 
     def consumo_ano(self, uc, ano):
         """Monthly consumption for one year."""
         _, body = self._call(
             "GET",
-            f"{CFG['base_api']}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
+            f"{BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
             chave=self.chave,
         )
         return json.loads(body).get("dadosConsumo", [])
@@ -121,7 +197,7 @@ class Copel:
         full daily history (the endpoint only exposes the open cycle)."""
         _, body = self._call(
             "GET",
-            f"{CFG['base_www']}/v2/smart/consumo/mensal/{uc}/atual/listar",
+            f"{BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar",
             chave=self.chave,
         )
         return json.loads(body).get("consumos", [])
@@ -134,16 +210,8 @@ class Copel:
         return rows
 
     def faturas(self):
-        _, body = self._call("GET", f"{CFG['base_www']}/fatura/v3/documento/{CPF}/listar", chave=self.chave)
+        _, body = self._call("GET", f"{BASE_WWW}/fatura/v3/documento/{CPF}/listar", chave=self.chave)
         return json.loads(body)
-
-
-def _default_uc(c):
-    uc = CFG.get("uc")
-    if uc:
-        return uc
-    ucs = c.ucs()
-    return ucs[0]["numUC"]
 
 
 # --- SQLite persistence -----------------------------------------------------
@@ -192,7 +260,7 @@ def _iso(ddmmyyyy):
 def sync(c, con):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
     year plus newer years), and upsert the current cycle's daily rows."""
-    ucs = [_default_uc(c)] if CFG.get("uc") else [u["numUC"] for u in c.ucs()]
+    ucs = [c.uc()] if c._uc else [u["numUC"] for u in c.ucs()]
     inserted = updated = day_ins = day_upd = 0
     for uc in ucs:
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
@@ -267,7 +335,7 @@ def cmd_sync(c):
 
 
 def cmd_consumo(c):
-    uc = _default_uc(c)
+    uc = c.uc()
     rows = c.consumo_history(uc)
     print(f"UC {uc} - monthly consumption\n")
     print(f"{'month':>8}  {'kWh':>7}  {'invoice':>12}  {'days'}")
@@ -277,12 +345,12 @@ def cmd_consumo(c):
 
 
 def cmd_json(c):
-    uc = _default_uc(c)
+    uc = c.uc()
     print(json.dumps({"uc": uc, "consumo": c.consumo_history(uc)}, ensure_ascii=False, indent=2))
 
 
 def cmd_csv(c):
-    uc = _default_uc(c)
+    uc = c.uc()
     w = csv.writer(sys.stdout)
     w.writerow(["mesReferencia", "consumoTotalMes_kWh", "valorFatura",
                 "dataInicioFaturamento", "dataFimFaturamento"])
