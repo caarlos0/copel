@@ -455,7 +455,10 @@ def cmd_dia(c):
 def cmd_hora(c):
     arg = sys.argv[2] if len(sys.argv) > 2 else None
     if arg:
-        d, m, y = (int(x) for x in arg.split("/"))
+        try:
+            d, m, y = (int(x) for x in arg.split("/"))
+        except ValueError:
+            raise SystemExit(f"data inválida: {arg} (use D/M/AAAA)")
     else:
         yd = datetime.date.today() - datetime.timedelta(days=1)
         d, m, y = yd.day, yd.month, yd.year
@@ -1090,8 +1093,10 @@ def cmd_report(c):
 
 
 if __name__ == "__main__":
+    cmds = {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "report": cmd_report,
+            "consumo": cmd_consumo, "json": cmd_json, "csv": cmd_csv,
+            "faturas": cmd_faturas}
     cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
-    c = Copel()
-    {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "report": cmd_report,
-     "consumo": cmd_consumo, "json": cmd_json, "csv": cmd_csv,
-     "faturas": cmd_faturas}.get(cmd, cmd_sync)(c)
+    if cmd not in cmds:
+        raise SystemExit(f"comando desconhecido: {cmd}\n\n{__doc__.split('Usage:')[1].strip(chr(10))}")
+    cmds[cmd](Copel())
