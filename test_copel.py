@@ -82,7 +82,7 @@ class MultiUCTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self._db_path = copel.DB_PATH
         self.addCleanup(lambda: setattr(copel, "DB_PATH", self._db_path))
-        self.con = seed(os.path.join(self.tmp.name, "test.sqlite"))
+        self.con = seed(os.path.join(self.tmp.name, "test.db"))
         self.addCleanup(self.con.close)
 
     def test_stored_ucs_lists_every_uc_but_honours_a_pinned_one(self):
@@ -145,7 +145,7 @@ class MultiUCTest(unittest.TestCase):
         self.assertEqual(FakeCopel(uc=A).all_ucs(), [A])
 
     def test_empty_db_reports_nothing_rather_than_crashing(self):
-        copel.DB_PATH = os.path.join(self.tmp.name, "empty.sqlite")
+        copel.DB_PATH = os.path.join(self.tmp.name, "empty.db")
         sys.argv = ["copel.py", "report", os.path.join(self.tmp.name, "empty.html")]
         self.assertIn("rode 'sync' primeiro", run(copel.cmd_report, FakeCopel()))
         self.assertIn("rode 'sync' primeiro", run(copel.cmd_dia, FakeCopel()))

@@ -14,7 +14,7 @@ Configuration lives entirely in .env (gitignored):
   UC               optional; auto-discovered when omitted
 
 Usage:
-  python3 copel.py sync           incremental update of copel.sqlite (default)
+  python3 copel.py sync           incremental update of copel.db (default)
   python3 copel.py report [file]  HTML report with charts (needs a CDN to view)
   python3 copel.py dia            daily kWh stored in the db (table)
   python3 copel.py hora [D/M/Y]   hourly kWh for a day (default: yesterday)
@@ -36,7 +36,7 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(ROOT, "copel.sqlite")
+DB_PATH = os.path.join(ROOT, "copel.db")
 STATE_PATH = os.path.join(ROOT, ".copel_state.json")
 
 # Static values shared by every install of the Copel app (v4.7.0), extracted

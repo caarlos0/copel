@@ -10,7 +10,7 @@ captures/
 config.json
 .copel_state.json*
 rc_entries.json
-copel.sqlite
+copel.db
 copel-report.html
 
 # Build output.

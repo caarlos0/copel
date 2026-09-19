@@ -18,7 +18,7 @@ HTTPS client authenticates and reads data fine.
 
 - **Daily consumption** (kWh per day) for the current billing cycle.
 - **Monthly consumption** history (kWh and R$) back several years.
-- Everything upserted into `copel.sqlite`, incrementally, so re-runs only write
+- Everything upserted into `copel.db`, incrementally, so re-runs only write
   what changed.
 
 ## Requirements
@@ -45,7 +45,7 @@ python3 -m unittest discover
    derived otherwise. `META_REDUCAO_PCT` (default `10`) sets the reduction goal
    the report turns into a daily kWh allowance.
 
-   `.env`, `.copel_state.json`, and `copel.sqlite` are git-ignored (secrets and
+   `.env`, `.copel_state.json`, and `copel.db` are git-ignored (secrets and
    personal data). The static app credentials are baked into `copel.py`; they
    are the same for every install and are not account secrets.
 
@@ -58,7 +58,7 @@ python3 -m unittest discover
 ## Usage
 
 ```sh
-python3 copel.py sync            # default: update copel.sqlite (monthly + daily + hourly)
+python3 copel.py sync            # default: update copel.db (monthly + daily + hourly)
 python3 copel.py report [file]   # single-file HTML report (pt-BR) with analysis + charts
 python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
@@ -68,7 +68,7 @@ python3 copel.py csv > out.csv   # monthly history as CSV, with a leading uc col
 python3 copel.py faturas         # invoices
 ```
 
-`report` reads `copel.sqlite` and writes `copel-report.html`: one file with your
+`report` reads `copel.db` and writes `copel-report.html`: one file with your
 data embedded, but Chart.js and the fonts load from a CDN, so viewing it needs
 internet access. It is an analysis, not just charts:
 
@@ -106,8 +106,8 @@ Set `UC=` in `.env` to restrict everything to a single unit.
 Query the database directly for dashboards:
 
 ```sh
-sqlite3 copel.sqlite "SELECT data, consumo_kwh FROM consumo_dia ORDER BY data"
-sqlite3 copel.sqlite "SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data, hora"
+sqlite3 copel.db "SELECT data, consumo_kwh FROM consumo_dia ORDER BY data"
+sqlite3 copel.db "SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data, hora"
 ```
 
 ### Keeping history complete
@@ -123,7 +123,7 @@ Both feeds are windowed, so run `sync` regularly (for example a daily
 
 ## Database
 
-`copel.sqlite`:
+`copel.db`:
 
 - **`consumo_dia`** — `uc`, `data` (ISO `YYYY-MM-DD`), `consumo_kwh`, `updated_at`.
 - **`consumo_hora`** — `uc`, `data`, `hora` (`HH:00:00`), `consumo_kwh`, `updated_at`.
