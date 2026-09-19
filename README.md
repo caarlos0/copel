@@ -36,7 +36,8 @@ HTTPS client authenticates and reads data fine.
    Only `COPEL_CPF` and `COPEL_PASSWORD` are required. On first run the client
    registers a synthetic device, saves it to `.copel_state.json`, and reuses it
    thereafter; `DEVICE_ID`, `COPEL_ID`, and `UC` are optional overrides, all
-   derived otherwise.
+   derived otherwise. `META_REDUCAO_PCT` (default `10`) sets the reduction goal
+   the report turns into a daily kWh allowance.
 
    `.env`, `.copel_state.json`, and `copel.sqlite` are git-ignored (secrets and
    personal data). The static app credentials are baked into `copel.py`; they
@@ -52,7 +53,7 @@ HTTPS client authenticates and reads data fine.
 
 ```sh
 python3 copel.py sync            # default: update copel.sqlite (monthly + daily + hourly)
-python3 copel.py report [file]   # self-contained HTML report with charts
+python3 copel.py report [file]   # single-file HTML report (pt-BR) with analysis + charts
 python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
@@ -61,9 +62,31 @@ python3 copel.py csv > out.csv   # monthly history as CSV
 python3 copel.py faturas         # invoices
 ```
 
-`report` reads `copel.sqlite` and writes `copel-report.html` (Chart.js via CDN):
-monthly usage & cost, daily usage, hourly profile and series, a daily-vs-hourly
-discrepancy chart, and computed insights (peaks, average cost, year-over-year).
+`report` reads `copel.sqlite` and writes `copel-report.html`: one file with your
+data embedded, but Chart.js and the fonts load from a CDN, so viewing it needs
+internet access. It is an analysis, not just charts:
+
+- **Data confidence first** — how stale each feed is, gaps in the daily series,
+  and how far the hourly feed diverges from billed totals.
+- **Why the bill changed** — the change in the latest invoice split into a
+  consumption effect and an effective-cost-per-kWh effect (invoice ÷ kWh, which
+  includes taxes and charges, so it is *not* the tariff).
+- **Current cycle projection** — kWh measured so far, projected close, and a
+  rough invoice range from recent effective costs.
+- **Goal and daily allowance** — the kWh/day budget needed to finish the cycle
+  below target (`META_REDUCAO_PCT`, default 10%).
+- **Trends and outliers** — last 7 days vs the 7 before, same cycle last year,
+  weekday/weekend split, days above the IQR fence, effective cost over 12 months.
+- Charts for normalized consumption (kWh/day), monthly usage & cost, daily usage,
+  hourly profile and series, and the daily-vs-hourly discrepancy.
+
+Monthly comparisons are normalized to **kWh/day** using the billing dates, so
+longer cycles don't look like worse habits. Sections with no data are omitted.
+
+Printing the report (or saving it as PDF) gives a condensed **one-page A4**
+summary: data confidence, the headlines, the key figures, why the bill changed,
+the current cycle and the goal. The historical and exploratory charts are for
+reading on screen and are left out of the print view.
 
 ### Multiple consumer units (UCs)
 
@@ -88,8 +111,9 @@ Both feeds are windowed, so run `sync` regularly (for example a daily
 
 - **daily** is exposed only for the current open billing cycle (~last 20-30 days).
 - **hourly** is a lagged, rolling window (roughly the previous ~2 weeks); `sync`
-  looks back `HOURLY_LOOKBACK_DAYS` (45) and stores each day once it appears.
-  Some meters report daily totals only, so hourly may be empty.
+  looks back `HOURLY_LOOKBACK_DAYS` (21) and stores each day once it appears.
+  Days older than the window never come back, so a longer lookback only costs
+  requests. Some meters report daily totals only, so hourly may be empty.
 
 ## Database
 

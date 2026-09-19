@@ -8,7 +8,7 @@ captures/
 .env.*
 !.env.example
 config.json
-.copel_state.json
+.copel_state.json*
 rc_entries.json
 copel.sqlite
 copel-report.html

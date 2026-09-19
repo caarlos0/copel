@@ -10,6 +10,15 @@ Account-specific values (`COPEL_CPF`, `COPEL_PASSWORD`, `DEVICE_ID`, `COPEL_ID`,
 static app values below are the same for every install and are already in
 `copel.py`.
 
+## Language
+
+Anything a user reads must be in **Brazilian Portuguese (pt-BR)**: the HTML
+report, CLI output, error messages, and labels. Format numbers, dates and money
+in pt-BR too (`1.234,5`, `dd/mm/aaaa`, `R$ 1.204,58`).
+
+Everything else stays in **English**: code, identifiers, comments, docstrings,
+this file, the README, and commit messages.
+
 ## TL;DR of the working flow
 
 Everything works from **CPF + password alone** — no device capture needed:
