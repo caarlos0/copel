@@ -27,20 +27,20 @@ HTTPS client authenticates and reads data fine.
 
 ## Setup
 
-1. Copy the example config and fill in the static app values and your account's
-   identifiers:
+1. Create your `.env` and fill in your Copel login:
 
    ```sh
-   cp config.example.json config.json
    cp .env.example .env
    ```
 
-   - `.env` holds your `CPF` and `PASS` (Copel login).
-   - `config.json` holds the static app credentials (`basic`, `x_api_key`), the
-     API base URLs, and your account's `copel_id`, `device_id`, and `uc`.
+   Only `CPF` and `PASS` are required. On first run the client registers a
+   synthetic device, saves it to `.copel_state.json`, and reuses it thereafter;
+   `DEVICE_ID`, `COPEL_ID`, and `UC` are optional overrides, all derived
+   otherwise.
 
-   `config.json`, `.env`, and `copel.sqlite` are git-ignored — they contain
-   secrets and personal data.
+   `.env`, `.copel_state.json`, and `copel.sqlite` are git-ignored (secrets and
+   personal data). The static app credentials are baked into `copel.py`; they
+   are the same for every install and are not account secrets.
 
 2. Run a sync:
 
@@ -81,12 +81,17 @@ days). Run `sync` regularly (for example a daily `cron`/`launchd` job) and the
 
 ## How it works
 
-1. Mint a session: `POST pcm-auth-api/auth/authorize` with
+1. Register a synthetic device: `POST {BASE_WWW}/app/v3/dispositivo/registrar`
+   with a random `deviceId` returns a paired `copelId` (no push token needed).
+   The pair is persisted in `.copel_state.json` and reused.
+2. Mint a session: `POST pcm-auth-api/auth/authorize` with
    `{documento, copelId, deviceId, senha}` returns a short-lived `chaveAcesso`
-   (~20 min). `copelId` and `deviceId` are stable per account/device.
-2. Read data with that token:
+   (~20 min).
+3. Read data with that token:
    - daily: `GET /mblweb/ws/rest/v2/smart/consumo/mensal/{uc}/atual/listar`
    - monthly: `GET .../mbl-rei-api/grafico-consumo/uc/{uc}?anoReferencia={year}`
+
+   `uc` is auto-discovered from `GET /mblweb/ws/rest/uc/v3/listar`.
 
 ## License
 

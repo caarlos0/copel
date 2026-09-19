@@ -1,0 +1,183 @@
+# AGENTS.md
+
+Runbook for maintaining / re-deriving this client. Copel has no official API;
+everything here targets the private endpoints used by the Copel mobile app
+(`com.copel.mbf`, iOS, Flutter, v4.7.0). Redo this when the app bumps versions,
+rotates keys, or changes endpoints.
+
+Account-specific values (`CPF`, `PASS`, `DEVICE_ID`, `COPEL_ID`, `UC`,
+`chaveAcesso`) are personal and live in `.env` — never commit them. The static
+app values below are the same for every install and are already in `copel.py`.
+
+## TL;DR of the working flow
+
+Everything works from **CPF + password alone** — no device capture needed:
+
+1. `POST {BASE_WWW}/app/v3/dispositivo/registrar` `{deviceId, so:"I", token:"", notificacao:false}`
+   with a **synthetic random 64-hex `deviceId`** → `copelId` (paired with that
+   deviceId). Registration needs no real push token; the old `0020` failures were
+   a wrong `so` value / missing `notificacao`, not the token.
+2. `POST {BASE_AUTH}/auth/authorize` `{documento, copelId, deviceId, senha}`
+   with `x-api-key` + Basic → `chaveAcesso` (JWT `iss:auth0`, ~20 min) + `refreshToken`.
+   CPF+password identify the account; the `(copelId, deviceId)` pair must match a
+   registration (so reuse one — the client persists it in `.copel_state.json`).
+3. Send `chave-acesso: <chaveAcesso>` on data calls.
+
+Static values (from the APK + Firebase Remote Config):
+
+- `BASE_WWW  = https://www.copel.com/mblweb/ws/rest`
+- `BASE_API  = https://api.copel.com/appcopel/dis/mbl/mbl-rei-api`
+- `BASE_AUTH = https://api.copel.com/appcopel/hol/pcm/pcm-auth-api`
+- `authorization: Basic bWJsYXBwMjU6QHI0KmEmVTNDTGN1TG8=`  (`mblapp25:@r4*a&U3CLcuLo`)
+- `x-api-key: maN6gxYo1PKnJYR1T5wMc1KJ3AHS3GhwJj2mkwinG05TuI1E`  (`api_key_prd`)
+- app headers: `origem: MBF`, `info-app-versao: 4.7.0`, `info-so: ios`,
+  `user-agent: Dart/3.13 (dart:io)`
+
+## Data endpoints
+
+- daily (current billing cycle only):
+  `GET {BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar`
+  → `{"consumos":[{"data":"DD/MM/YYYY","consumo":kWh}, ...]}`
+- monthly per year:
+  `GET {BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={YYYY}`
+  → `{"dadosConsumo":[{"mesReferencia","consumoTotalMes","valorFatura","consumoDia":[]}]}`
+- available years: `GET {BASE_API}/grafico-consumo/anos-filtro?uc={uc}`
+- UC list: `GET {BASE_WWW}/uc/v3/listar`
+- invoices: `GET {BASE_WWW}/fatura/v3/documento/{cpf}/listar`
+- home cards (incl. `cardSmart`): `GET {BASE_WWW}/v3/cards/uc/{uc}/listar`
+- smart invoices: `GET {BASE_WWW}/v2/smart/faturas/ultimas/{uc}/listar`
+
+## The app and its protections
+
+Flutter (Dart AOT in `libapp.so`) with, in `config.arm64_v8a.apk`:
+`libpairipcore.so` (Google Play Integrity) and `libtoolChecker.so` (tamper/root
+check). Observed defences, in order of pain:
+
+1. **Launch-time proxy detection** — quits if a system HTTP proxy is set.
+2. **Per-request proxy bypass** — ignores the system proxy for its own requests.
+3. **Certificate pinning** — on `api.copel.com` and `www.copel.com`; escalates
+   after it senses tampering, then pins on every launch.
+
+Consequence: a normal HTTP proxy (mitmproxy in regular mode) captures nothing.
+
+## Getting the APK
+
+Use EFF's `apkeep` (avoids the fake "app store installer" downloads):
+
+```sh
+brew install apkeep
+apkeep -a com.copel.mbf -d apk-pure .    # -> Copel_<ver>_*.xapk (split-APK bundle)
+```
+
+The `.xapk` is a zip of split APKs. The Dart code and native libs are in
+`config.arm64_v8a.apk`:
+
+```sh
+unzip -o Copel_*.xapk config.arm64_v8a.apk -d apk
+unzip -o apk/config.arm64_v8a.apk lib/arm64-v8a/libapp.so -d apk
+strings -n 4 apk/lib/arm64-v8a/libapp.so | grep -iE 'copel\.com|/mblweb/|mbl-rei|/v2/smart|/auth/'
+```
+
+Endpoint paths are plaintext strings in `libapp.so` (Flutter interns them, so a
+full URL is assembled from separate segments — grep for pieces). API keys are
+NOT in the binary; they come from Firebase Remote Config (below).
+
+`jadx -d out apk/com.copel.mbf.apk` decompiles the Kotlin plugins (readable),
+e.g. `flutter_udid` returns the raw platform id: Android `Settings.Secure.ANDROID_ID`,
+iOS `identifierForVendor`. `deviceId` sent to Copel is `sha256(that id)` (64 hex).
+
+## Pulling API keys from Firebase Remote Config
+
+The app's Firebase config (public, from the capture / `GoogleService-Info`):
+project `copelmbf`, google api key `AIzaSyBDfxg_msMWF8R8ZjkV-5OdMogXJA1gB9w`,
+app_id `1:783286990805:ios:0f65eee16ff94055036f5c`.
+
+Register a Firebase installation, then fetch Remote Config; the response
+includes `api_key_prd`, `tracking_api_key_prd`, `credential*`, and feature flags:
+
+```python
+# POST https://firebaseinstallations.googleapis.com/v1/projects/copelmbf/installations
+#   headers: x-goog-api-key: <google api key>
+#   body: {"fid": <22-char b64url>, "appId": <app_id>, "authVersion":"FIS_v2", "sdkVersion":"i:12.17.0"}
+# -> authToken.token
+# POST https://firebaseremoteconfig.googleapis.com/v1/projects/copelmbf/namespaces/firebase:fetch?key=<google api key>
+#   headers: x-goog-firebase-installations-auth: <authToken.token>
+#   body: {"app_instance_id": <fid>, "app_instance_id_token": <authToken.token>, "app_id": <app_id>, ...}
+# -> {"entries": { "api_key_prd": "...", ... }}
+```
+
+## Intercepting live traffic (when static analysis isn't enough)
+
+Because the app bypasses HTTP proxies, use **mitmproxy WireGuard mode** — a VPN
+tunnel the app cannot bypass, with no system proxy for it to detect.
+
+```sh
+brew install --cask mitmproxy
+mitmweb --mode wireguard --set listen_port=51820 \
+        --web-host 127.0.0.1 --web-port 8081 --no-web-open-browser \
+        --save-stream-file capture.mitm
+```
+
+On the phone:
+
+1. Trust the mitmproxy CA: browse to `http://<mac-ip>:<port>/` serving
+   `~/.mitmproxy/mitmproxy-ca-cert.pem`, install the profile, then
+   Settings → General → About → **Certificate Trust Settings** → enable it.
+   (`http://mitm.it` is bypassed by iCloud Private Relay; serve the cert from a
+   local address instead.)
+2. Install the **WireGuard** app, scan the QR mitmweb shows, turn the tunnel on.
+
+Passthrough for pinned hosts (so the app opens while you still capture the rest):
+a `tls_clienthello` addon that sets `data.ignore_connection = True` for any SNI
+that previously raised `tls_failed_client`. Never pass through `www.copel.com`
+(it carries the REST data and is interceptable in the first-launch grace window).
+
+Read a capture offline (no network needed):
+
+```sh
+mitmdump -nr capture.mitm -s dump_addon.py -q
+```
+
+Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal.
+
+## Auth flow details (from a full-login capture)
+
+- **Device registration** `POST {BASE_WWW}/app/v3/dispositivo/registrar`
+  `{deviceId:<64hex>, so:"I", token:"", notificacao:false}` (Basic auth only,
+  no CPF in the body) → `{copelId, deviceId, ...}`. A **synthetic random
+  deviceId registers with an empty token** and gets a fresh `copelId` — this is
+  what lets the client work from CPF+password alone. (The real app sends its FCM
+  push token, but it is not required. Earlier `0020` failures were a wrong `so`
+  value / missing `notificacao`, not the token.) `copelId` is assigned per
+  device at registration.
+- **Login** `POST {BASE_AUTH}/auth/authorize`
+  `{documento, copelId, deviceId, senha}` → `{name, chaveAcesso, validade:20, refreshToken}`.
+  `chaveAcesso` is a JWT `sub: "<cpf>;<copelId>;<sha256 device hash>"`. The
+  `(copelId, deviceId)` must be a matched pair from one registration, else
+  `0026 "Identificador Copel e dispositivo não conferem"`.
+
+## Gotchas and dead ends
+
+- **Two API keys.** `api_key_prd` (`maN6gx…`) for auth + data; a separate
+  `tracking_api_key_prd` for telemetry. Using the wrong one on a data/auth call
+  returns Apigee `401 "Invalid ApiKey for given resource"`. Our first extractor
+  grabbed the telemetry key by accident — that cost hours.
+- **Everything on `api.copel.com` needs a valid `chaveAcesso`.** Missing/expired
+  token also surfaces as `"Invalid ApiKey for given resource"` (misleading), not
+  a 401 about the token. `chaveAcesso` expires in ~20 min.
+- **Daily data lives on `www.copel.com/mblweb`, not the Apigee host.** All
+  `api.copel.com/.../mbl-rei-api/v2/smart/...` probes 404 (that proxy only
+  exposes `grafico-consumo` + `informe-consumo-gcp`).
+- **`informe-consumo-gcp` → `RIC19 "não é REI GCP"`** and `grafico-consumo`'s
+  `consumoDia` is empty for this UC. Daily comes only from
+  `v2/smart/consumo/mensal/{uc}/atual/listar`, which returns the current cycle.
+- **Not solved:** past-period daily and the hourly `v2/smart/consumo/diario/...`
+  endpoint (route exists, `400` on every date format we tried — needs a capture
+  of the "previous period" / single-day tap to learn the exact format).
+- **Backend echoes doubled paths in 4xx errors** (`.../x/x`); it's cosmetic, not
+  a routing signal. Distinguish real cases by `404` (no route) vs `400` (route
+  ok, bad params).
+
+## Tools
+
+`mitmproxy` (cask), `apkeep`, `jadx`, `unzip`/`strings`, Python 3 (stdlib only).
