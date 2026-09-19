@@ -276,6 +276,17 @@ def db_connect():
     return con
 
 
+def _stored_uc(c, con):
+    """UC to read the stored data of: the configured one, else the first UC in
+    the db. Stays offline so the db commands work without a login."""
+    if c is not None and c._uc:
+        return c._uc
+    row = con.execute("SELECT uc FROM consumo "
+                      "UNION SELECT uc FROM consumo_dia "
+                      "UNION SELECT uc FROM consumo_hora").fetchone()
+    return row[0] if row else None
+
+
 def _mes_ano(mes_referencia):
     mes, ano = mes_referencia.split("/")
     return int(mes), int(ano)
@@ -418,7 +429,8 @@ def cmd_faturas(c):
 def cmd_dia(c):
     con = db_connect()
     rows = con.execute(
-        "SELECT data, consumo_kwh FROM consumo_dia ORDER BY data"
+        "SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
+        (_stored_uc(c, con),),
     ).fetchall()
     con.close()
     if not rows:
@@ -981,16 +993,15 @@ if (DATA.discrepancy.length) {
 def cmd_report(c):
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "copel-report.html")
     con = db_connect()
-    uc_row = con.execute("SELECT uc FROM consumo LIMIT 1").fetchone()
-    if not uc_row:
+    uc = _stored_uc(c, con)
+    if not uc:
         con.close()
         print("sem dados ainda - rode 'sync' primeiro")
         return
-    uc = uc_row[0]
     monthly = []
     for lbl, ano, mes, kwh, val, ini, fim in con.execute(
             "SELECT mes_referencia, ano, mes, consumo_kwh, valor_fatura, data_inicio, data_fim "
-            "FROM consumo ORDER BY ano, mes"):
+            "FROM consumo WHERE uc = ? ORDER BY ano, mes", (uc,)):
         ini, fim = (_iso(ini) if ini else None), (_iso(fim) if fim else None)
         dias = (_date(fim) - _date(ini)).days + 1 if ini and fim else None
         cost = _brl(val)
@@ -1002,11 +1013,12 @@ def cmd_report(c):
         })
     daily = [{"data": r[0], "label": _dm(r[0]), "kwh": r[1]} for r in
              con.execute("SELECT data, consumo_kwh FROM consumo_dia "
-                         "WHERE consumo_kwh IS NOT NULL ORDER BY data")]
+                         "WHERE uc = ? AND consumo_kwh IS NOT NULL ORDER BY data", (uc,))]
     hourly_rows = con.execute("SELECT data, hora, consumo_kwh FROM consumo_hora "
-                              "ORDER BY data, hora").fetchall()
+                              "WHERE uc = ? ORDER BY data, hora", (uc,)).fetchall()
     hsum = {r[0]: round(r[1], 2) for r in
-            con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora GROUP BY data")}
+            con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora "
+                        "WHERE uc = ? GROUP BY data", (uc,))}
     con.close()
 
     prof, cnt = [0.0] * 24, [0] * 24
