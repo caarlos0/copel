@@ -1,0 +1,155 @@
+"""HTTP client for Copel's private mobile API."""
+
+import json
+import secrets
+import urllib.error
+import urllib.request
+
+from .config import (BASE_API, BASE_AUTH, BASE_WWW, BASIC, CPF, PASS,
+                     X_API_KEY, cfg, load_state, save_state)
+
+
+class Copel:
+    def __init__(self):
+        self._chave = None
+        self._device_id = cfg("DEVICE_ID")
+        self._copel_id = cfg("COPEL_ID")
+        self._uc = cfg("UC")
+
+    def _headers(self, chave=None):
+        h = {
+            "authorization": BASIC,
+            "x-api-key": X_API_KEY,
+            "accept": "application/json",
+            "content-type": "application/json; charset=utf-8",
+            "accept-encoding": "identity",
+            "user-agent": "Dart/3.13 (dart:io)",
+            "origem": "MBF",
+            "info-app-versao": "4.7.0",
+            "info-so": "ios",
+        }
+        if chave:
+            h["chave-acesso"] = chave
+        return h
+
+    def _call(self, method, url, body=None, chave=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, headers=self._headers(chave), method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", "replace")
+
+    def _json(self, method, url, body=None, chave=None):
+        """Call and decode JSON, failing loudly on a non-2xx status. Without
+        this every caller would read an error body as empty data and a failed
+        sync would look like a successful one."""
+        status, body = self._call(method, url, body, chave)
+        if not 200 <= status < 300:
+            raise SystemExit(f"{method} {url} falhou ({status}): {body[:200]}")
+        return json.loads(body)
+
+    def _register(self, device_id):
+        """Register a device and return its copelId. A synthetic (random)
+        deviceId registers fine without a push token; the returned copelId is
+        paired with it and used to authenticate the account."""
+        data = self._json(
+            "POST",
+            f"{BASE_WWW}/app/v3/dispositivo/registrar",
+            {"deviceId": device_id, "so": "I", "notificacao": False, "token": ""},
+        )
+        if not data.get("copelId"):
+            raise SystemExit(f"registro do dispositivo falhou: {json.dumps(data)[:200]}")
+        return data["copelId"]
+
+    @property
+    def device_id(self):
+        """A device id registered to Copel. Taken from .env, else the persisted
+        synthetic one, else a freshly generated one (registered on first use)."""
+        if not self._device_id:
+            self._device_id = load_state().get("device_id") or secrets.token_hex(32)
+        return self._device_id
+
+    @property
+    def copel_id(self):
+        """Account id paired with device_id. Reuses the persisted pair and
+        registers only when there is none for this device; a login needs the
+        copelId that device_id was registered with."""
+        if not self._copel_id:
+            state = load_state()
+            if state.get("device_id") == self.device_id:
+                self._copel_id = state.get("copel_id")
+        if not self._copel_id:
+            self._copel_id = self._register(self.device_id)
+            save_state({"device_id": self.device_id, "copel_id": self._copel_id})
+        return self._copel_id
+
+    def login(self):
+        """Mint a fresh chave-acesso from CPF + password."""
+        if not (CPF and PASS):
+            raise SystemExit("Set COPEL_CPF and COPEL_PASSWORD in .env")
+        status, body = self._call(
+            "POST",
+            f"{BASE_AUTH}/auth/authorize",
+            {"documento": CPF, "copelId": self.copel_id, "deviceId": self.device_id, "senha": PASS},
+        )
+        data = json.loads(body)
+        if status != 200 or not data.get("chaveAcesso"):
+            raise SystemExit(f"login failed ({status}): {body[:200]}")
+        self._chave = data["chaveAcesso"]
+        return data
+
+    @property
+    def chave(self):
+        if not self._chave:
+            self.login()
+        return self._chave
+
+    def ucs(self):
+        return self._json("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave).get("listaUcs", [])
+
+    def all_ucs(self):
+        """The UC from .env if set, else every UC on the account."""
+        return [self._uc] if self._uc else [u["numUC"] for u in self.ucs()]
+
+    def anos(self, uc):
+        return self._json("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
+
+    def consumo_ano(self, uc, ano):
+        """Monthly consumption for one year."""
+        return self._json(
+            "GET",
+            f"{BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
+            chave=self.chave,
+        ).get("dadosConsumo", [])
+
+    def consumo_diario(self, uc):
+        """Per-day kWh for the current billing cycle. Returns a list of
+        {"data": "DD/MM/YYYY", "consumo": kWh}. Run regularly to accumulate a
+        full daily history (the endpoint only exposes the open cycle)."""
+        return self._json(
+            "GET",
+            f"{BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar",
+            chave=self.chave,
+        ).get("consumos", [])
+
+    def consumo_hora(self, uc, day, month, year):
+        """Per-hour kWh for one day: [{"hora": "HH:00:00", "consumo": kWh}].
+        Date parts are non-zero-padded. Note: many meters report daily totals
+        only, so every hour may come back as 0."""
+        return self._json(
+            "GET",
+            f"{BASE_WWW}/v2/smart/consumo/diario/{uc}/data/{int(day)}/{int(month)}/{int(year)}/listar",
+            chave=self.chave,
+        ).get("consumos", [])
+
+    def consumo_history(self, uc):
+        rows = []
+        for ano in self.anos(uc):
+            rows.extend(self.consumo_ano(uc, ano))
+        rows.sort(key=lambda m: m["mesReferencia"].split("/")[::-1])
+        return rows
+
+    def faturas(self):
+        return self._json("GET", f"{BASE_WWW}/fatura/v3/documento/{CPF}/listar", chave=self.chave)

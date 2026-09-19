@@ -23,12 +23,13 @@ HTTPS client authenticates and reads data fine.
 
 ## Requirements
 
-- Python 3.9+ (standard library only — no dependencies).
+- [uv](https://docs.astral.sh/uv/) and Python 3.9+. The client itself has no
+  dependencies — standard library only.
 
 Tests are standard-library `unittest` and need no account or network:
 
 ```sh
-python3 -m unittest discover
+uv run python -m unittest discover -s tests
 ```
 
 ## Setup
@@ -46,26 +47,29 @@ python3 -m unittest discover
    the report turns into a daily kWh allowance.
 
    `.env`, `.copel_state.json`, and `copel.db` are git-ignored (secrets and
-   personal data). The static app credentials are baked into `copel.py`; they
-   are the same for every install and are not account secrets.
+   personal data). The static app credentials are baked into `src/copel/config.py`;
+   they are the same for every install and are not account secrets.
 
 2. Run a sync:
 
    ```sh
-   python3 copel.py sync
+   uv run copel sync
    ```
+
+   Every command reads `.env` and writes `copel.db` in the **current
+   directory**, so run them from the project directory.
 
 ## Usage
 
 ```sh
-python3 copel.py sync            # default: update copel.db (monthly + daily + hourly)
-python3 copel.py report [file]   # single-file HTML report (pt-BR) with analysis + charts
-python3 copel.py dia             # print stored daily kWh
-python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
-python3 copel.py consumo         # monthly history from the API (table)
-python3 copel.py json            # monthly history as JSON, one entry per UC
-python3 copel.py csv > out.csv   # monthly history as CSV, with a leading uc column
-python3 copel.py faturas         # invoices
+uv run copel sync            # default: update copel.db (monthly + daily + hourly)
+uv run copel report [file]   # single-file HTML report (pt-BR) with analysis + charts
+uv run copel dia             # print stored daily kWh
+uv run copel hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
+uv run copel consumo         # monthly history from the API (table)
+uv run copel json            # monthly history as JSON, one entry per UC
+uv run copel csv > out.csv   # monthly history as CSV, with a leading uc column
+uv run copel faturas         # invoices
 ```
 
 `report` reads `copel.db` and writes `copel-report.html`: one file with your
@@ -144,6 +148,20 @@ Both feeds are windowed, so run `sync` regularly (for example a daily
    - monthly: `GET .../mbl-rei-api/grafico-consumo/uc/{uc}?anoReferencia={year}`
 
    `uc` is auto-discovered from `GET /mblweb/ws/rest/uc/v3/listar`.
+
+## Layout
+
+```
+src/copel/
+  config.py     paths, .env, and the static app values from the APK
+  api.py        the HTTP client (device registration, login, data endpoints)
+  db.py         SQLite schema, the sync routine, stored-data lookups
+  fmt.py        pt-BR number/date formatting and the date shapes in play
+  analysis.py   the findings: bill change, cycle projection, goal, trends
+  report.py     builds the report payload and fills the template
+  report.html   the report template, with __PAYLOAD__ swapped in
+  cli.py        command dispatch and the commands themselves
+```
 
 ## License
 

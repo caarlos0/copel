@@ -8,7 +8,23 @@ rotates keys, or changes endpoints.
 Account-specific values (`COPEL_CPF`, `COPEL_PASSWORD`, `DEVICE_ID`, `COPEL_ID`,
 `UC`, `chaveAcesso`) are personal and live in `.env` — never commit them. The
 static app values below are the same for every install and are already in
-`copel.py`.
+`src/copel/config.py`.
+
+## Layout and commands
+
+A uv project, stdlib only. Code lives in `src/copel/`: `config.py` (paths,
+`.env`, static app values), `api.py` (HTTP client), `db.py` (schema + sync),
+`fmt.py` (pt-BR formatting), `analysis.py` (the report's findings),
+`report.py` + `report.html` (the report), `cli.py` (dispatch).
+
+```sh
+uv run copel sync                          # or report / dia / hora / consumo / ...
+uv run python -m unittest discover -s tests
+uvx ruff check --select F,E9 src/           # catches undefined names after a move
+```
+
+Paths are resolved against the **current working directory**, so run the
+commands from the project directory.
 
 ## Language
 
@@ -26,7 +42,7 @@ surfaces, soft grey borders, a restrained greyscale palette with **one** accent
 colour, and generous editorial whitespace. When in doubt, remove elements
 instead of adding them. Do not introduce styles outside this system.
 
-Tokens live in `:root` in `REPORT_HTML`; use them, don't hardcode:
+Tokens live in `:root` in `src/copel/report.html`; use them, don't hardcode:
 
 - greyscale `--ink #0f172a` (17.4:1 on white), `--ink-2 #475569` (8.6:1),
   `--ink-3 #64748b` (5.6:1, smallest text only); surfaces `--bg #fbfbfc` /
@@ -46,7 +62,7 @@ tokens above.
 Verify visually before calling a change done — render it and look at it:
 
 ```sh
-python3 copel.py report
+uv run copel report
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
   --disable-gpu --virtual-time-budget=9000 --window-size=1200,1500 \
   --screenshot=/tmp/s.png "file://$PWD/copel-report.html"
@@ -261,4 +277,5 @@ Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal
 
 ## Tools
 
-`mitmproxy` (cask), `apkeep`, `jadx`, `unzip`/`strings`, Python 3 (stdlib only).
+`uv`, `mitmproxy` (cask), `apkeep`, `jadx`, `unzip`/`strings`. The client itself
+is stdlib only — keep `dependencies` in `pyproject.toml` empty.

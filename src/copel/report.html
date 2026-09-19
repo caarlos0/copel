@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="pt-br"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copel - consumo de energia</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #fbfbfc;
+    --surface: #ffffff;
+    --border: #e6e8ec;
+    --ink: #0f172a;      /* 17.4:1 on white */
+    --ink-2: #475569;    /* 8.6:1 */
+    --ink-3: #64748b;    /* 5.6:1, smallest text */
+    --accent: #0e7490;   /* 5.0:1 */
+    --ocean: linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%);
+    --radius: 16px;
+    --shadow-1: 0 1px 2px rgba(15,23,42,.05), 0 2px 6px rgba(15,23,42,.04);
+    --shadow-2: 0 1px 2px rgba(15,23,42,.05), 0 6px 16px rgba(15,23,42,.06),
+                0 16px 40px rgba(15,23,42,.05);
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { font: 400 14px/1.75 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
+
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 96px 0 0; }
+  h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  #sub { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
+  #uc-pick { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px;
+             color: var(--ink-3); font-size: 12.5px; }
+  #uc-pick select { font: inherit; color: var(--ink); background: var(--surface);
+                    border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; }
+  [hidden] { display: none !important; }
+  header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
+
+  main { padding-bottom: 96px; }
+  section { margin: 72px 0; }
+  h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+       color: var(--ink-3); margin: 0 0 24px; }
+  h3 { font-size: 14px; font-weight: 700; margin: 40px 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 16px; color: var(--ink-2); }
+  .note { color: var(--ink-3); font-size: 12.5px; line-height: 1.7; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 24px; box-shadow: var(--shadow-1); }
+  .card .k { color: var(--ink-3); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .card .v { font-size: 22px; font-weight: 700; margin-top: 12px; letter-spacing: -.02em;
+             color: var(--accent); }
+  .card .n { color: var(--ink-3); font-size: 11.5px; line-height: 1.6; margin-top: 10px; }
+
+  .chart { position: relative; height: 320px; background: var(--surface);
+           border: 1px solid var(--border); border-radius: var(--radius); padding: 20px;
+           box-shadow: var(--shadow-1); }
+  .chart + .chart { margin-top: 20px; }
+
+  #confianca { background: var(--surface); border: 1px solid var(--border);
+               border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-1); }
+  #confianca ul { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 12.5px; }
+  #confianca li { margin: 10px 0; }
+  #confianca li::marker { color: var(--accent); }
+
+  #destaques { display: grid; gap: 20px; }
+  #destaques div { background: var(--surface); border: 1px solid var(--border);
+                   border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-2); }
+
+  /* .wrap is a class, so it outranks a bare `footer` selector: match it. */
+  footer.wrap { border-top: 1px solid var(--border); padding: 32px 24px 112px;
+                display: flex; flex-wrap: wrap; justify-content: center;
+                gap: 12px 32px; color: var(--ink-3); font-size: 12.5px; }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  @media (max-width: 640px) { header { padding-top: 64px; } section { margin: 56px 0; } }
+
+  /* Print: one A4 page with the decision content. The historical and
+     exploratory charts are dropped - they are for reading on screen. */
+  @media print {
+    @page { size: A4 portrait; margin: 9mm; }
+    :root { --shadow-1: none; --shadow-2: none; --radius: 6px; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { background: #fff; }
+    body { font-size: 7.6px; line-height: 1.45; }
+    .wrap { max-width: none; padding: 0; }
+    main { padding: 0; }
+    header { padding: 0; }
+    h1 { font-size: 13px; }
+    #sub { font-size: 7px; margin-top: 3px; }
+    #uc-pick { display: none !important; }
+    header::after { height: 2px; margin-top: 7px; }
+    section { margin: 9px 0; break-inside: avoid; }
+    h2 { font-size: 7px; margin-bottom: 5px; letter-spacing: .08em; }
+    h3 { font-size: 7.6px; margin: 7px 0 1px; }
+    p { margin: 0 0 4px; }
+    .note { font-size: 6.8px; line-height: 1.4; }
+    .card, .chart, #confianca, #destaques div { box-shadow: none; break-inside: avoid; }
+    .cards { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .card { padding: 7px 8px; }
+    .card .k { font-size: 6.2px; }
+    .card .v { font-size: 10.5px; margin-top: 4px; }
+    .card .n { font-size: 6.2px; margin-top: 3px; line-height: 1.35; }
+    #confianca { padding: 7px 10px; }
+    #confianca ul { font-size: 6.8px; padding-left: 11px; }
+    #confianca li { margin: 2px 0; }
+    #destaques { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    #destaques div { padding: 8px 10px; font-size: 7.4px; }
+    /* canvases are bitmaps sized for the screen; Chart.js cannot repaint
+       them in time for the print snapshot, so scale them down uniformly
+       instead - driving width from a fixed height keeps their own ratio. */
+    .chart { height: auto; padding: 6px; }
+    .chart canvas { height: 190px !important; width: auto !important;
+                    max-width: 100% !important; display: block; margin: 0 auto; }
+    #sec-analise, #sec-pordia, #sec-monthly, #sec-daily, #sec-hora, #sec-disc { display: none; }
+    footer.wrap { padding: 7px 0 0; gap: 4px 16px; font-size: 6.4px; }
+  }
+</style></head><body>
+<header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div>
+  <label id="uc-pick" hidden>Unidade consumidora<select id="uc"></select></label></header>
+<main class="wrap">
+  <section id="sec-confianca"><h2>Confiança dos dados</h2><div id="confianca"></div></section>
+  <section id="sec-destaques"><h2>O que importa agora</h2><div id="destaques"></div></section>
+  <section id="sec-cards" class="cards"></section>
+
+  <section id="sec-conta"><h2 id="conta-titulo"></h2>
+    <p id="conta-texto"></p><div id="conta-notas"></div>
+    <div class="chart"><canvas id="conta"></canvas></div></section>
+
+  <section id="sec-ciclo"><h2 id="ciclo-titulo"></h2>
+    <p id="ciclo-texto"></p>
+    <div class="cards" id="ciclo-cards" style="margin-bottom:12px"></div>
+    <div id="ciclo-notas"></div>
+    <div class="chart"><canvas id="ciclo"></canvas></div></section>
+
+  <section id="sec-meta"><h2 id="meta-titulo"></h2><p id="meta-texto"></p></section>
+
+  <section id="sec-analise"><h2>Análise</h2><div id="analise"></div></section>
+
+  <section id="sec-pordia"><h2>Consumo normalizado e custo efetivo</h2>
+    <p class="note">kWh por dia de ciclo (remove o efeito de ciclos mais longos ou mais curtos)
+      e o valor da fatura dividido pelo consumo.</p>
+    <div class="chart"><canvas id="pordia"></canvas></div></section>
+
+  <section id="sec-monthly"><h2>Consumo mensal e valor da fatura</h2>
+    <div class="chart"><canvas id="monthly"></canvas></div></section>
+
+  <section id="sec-daily"><h2>Consumo diário</h2>
+    <div class="chart"><canvas id="daily"></canvas></div></section>
+
+  <section id="sec-hora"><h2>Consumo por hora (exploratório)</h2>
+    <p class="note">Série horária não fecha com o total faturado: use para ver o formato do
+      consumo ao longo do dia, não para contabilizar kWh.</p>
+    <div class="chart"><canvas id="hprofile"></canvas></div>
+    <div class="chart"><canvas id="hseries"></canvas></div></section>
+
+  <section id="sec-disc"><h2>Diário vs horário (divergência)</h2>
+    <p class="note">Total diário faturado contra a soma do feed horário no mesmo dia.</p>
+    <div class="chart"><canvas id="disc"></canvas></div></section>
+</main>
+<footer class="wrap">
+  <a href="https://github.com/caarlos0/copel">github.com/caarlos0/copel</a>
+  <a href="https://caarlos0.dev">caarlos0.dev</a>
+</footer>
+<script>
+const DATA = __PAYLOAD__;
+const $ = id => document.getElementById(id);
+const show = (id, on) => { const e = $(id); if (e) e.hidden = !on; };
+const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+const fmt = (v, d = 0) => v == null ? "-" : v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const notas = (host, arr) => (arr || []).forEach(t => $(host).appendChild(el("p", "note", t)));
+
+const C = { ink: "#0f172a", ink2: "#475569", muted: "#94a3b8", faint: "#cbd5e1",
+  grid: "#eef0f4", accent: "#0e7490" };
+/* cool ocean gradient, deep blue into teal - the one accent, used for data only */
+const ocean = c => {
+  const a = c.chart.chartArea;
+  if (!a) return C.accent;
+  const g = c.chart.ctx.createLinearGradient(a.left, a.top, a.right, a.bottom);
+  g.addColorStop(0, "#1e3a8a");
+  g.addColorStop(1, "#0d9488");
+  return g;
+};
+Chart.defaults.color = C.ink2;
+Chart.defaults.font.family = '"JetBrains Mono", monospace';
+Chart.defaults.font.size = 11;
+Chart.defaults.borderColor = C.grid;
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.boxHeight = 10;
+Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
+                              border: { color: C.grid } });
+Chart.defaults.set("scales.category", { grid: { display: false } });
+
+const base = { responsive: true, maintainAspectRatio: false,
+  plugins: { tooltip: {
+    backgroundColor: C.ink, padding: 12, cornerRadius: 8, displayColors: false,
+    titleFont: { family: '"JetBrains Mono", monospace', weight: "700" },
+    bodyFont: { family: '"JetBrains Mono", monospace' },
+    callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
+let charts = [];
+const chart = (id, cfg) => charts.push(new Chart($(id), cfg));
+
+function render(U) {
+  charts.forEach(ch => ch.destroy());
+  charts = [];
+  ["confianca", "destaques", "sec-cards", "conta-notas", "ciclo-cards", "ciclo-notas", "analise"]
+    .forEach(id => $(id).replaceChildren());
+
+  $("sub").textContent = "UC " + U.uc + " \u00b7 gerado em " + DATA.generated;
+
+  const ul = el("ul");
+  U.coverage.forEach(t => ul.appendChild(el("li", null, t)));
+  $("confianca").appendChild(ul);
+
+  show("sec-destaques", U.highlights.length > 0);
+  U.highlights.forEach(t => $("destaques").appendChild(el("div", null, t)));
+
+  U.summary.forEach(c => {
+    const d = el("div", "card");
+    d.appendChild(el("div", "k", c.label));
+    d.appendChild(el("div", "v", c.value));
+    if (c.note) d.appendChild(el("div", "n", c.note));
+    $("sec-cards").appendChild(d);
+  });
+
+  show("sec-conta", !!U.billChange);
+  if (U.billChange) {
+    $("conta-titulo").textContent = U.billChange.titulo;
+    $("conta-texto").textContent = U.billChange.texto;
+    notas("conta-notas", U.billChange.notas);
+    chart("conta", { type: "bar", data: { labels: U.billChange.labels, datasets: [{
+      label: "R$", data: U.billChange.valores,
+      backgroundColor: c => c.dataIndex === 2 ? C.ink : (c.dataIndex === 1 ? C.muted : ocean(c)) }] },
+      options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
+  }
+
+  show("sec-ciclo", !!U.cycle);
+  if (U.cycle) {
+    $("ciclo-titulo").textContent = U.cycle.titulo;
+    $("ciclo-texto").textContent = U.cycle.texto;
+    U.cycle.cards.forEach(c => {
+      const d = el("div", "card");
+      d.appendChild(el("div", "k", c.label));
+      d.appendChild(el("div", "v", c.value));
+      if (c.note) d.appendChild(el("div", "n", c.note));
+      $("ciclo-cards").appendChild(d);
+    });
+    notas("ciclo-notas", U.cycle.notas);
+    const ds = [
+      { label: "Realizado (acumulado)", data: U.cycle.real, borderColor: C.accent, borderWidth: 2.5, pointRadius: 0, tension: .25 },
+      { label: "Projeção", data: U.cycle.proj, borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, tension: .25 },
+    ];
+    if (U.goal) ds.push({ label: "Meta", data: U.cycle.labels.map((_, i) => +(U.goal.alvo * (i + 1) / U.cycle.dias).toFixed(1)),
+      borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
+    chart("ciclo", { type: "line", data: { labels: U.cycle.labels, datasets: ds },
+      options: { ...base, spanGaps: false, scales: { y: { title: { display: true, text: "kWh acumulados" } } } } });
+  }
+
+  show("sec-meta", !!U.goal);
+  if (U.goal) { $("meta-titulo").textContent = U.goal.titulo; $("meta-texto").textContent = U.goal.texto; }
+
+  show("sec-analise", U.insights.length > 0);
+  U.insights.forEach(i => {
+    $("analise").appendChild(el("h3", null, i.titulo));
+    $("analise").appendChild(el("p", null, i.texto));
+  });
+
+  show("sec-pordia", U.monthly.some(m => m.kwhDia != null));
+  if (U.monthly.some(m => m.kwhDia != null)) {
+    chart("pordia", { data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { type: "bar", label: "kWh/dia", data: U.monthly.map(m => m.kwhDia), backgroundColor: ocean, yAxisID: "y" },
+      { type: "line", label: "R$/kWh", data: U.monthly.map(m => m.preco), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
+      options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh/dia" } },
+      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$/kWh" } } } } });
+  }
+
+  show("sec-monthly", U.monthly.length > 0);
+  if (U.monthly.length) {
+    chart("monthly", { data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { type: "bar", label: "kWh", data: U.monthly.map(m => m.kwh), backgroundColor: ocean, yAxisID: "y" },
+      { type: "line", label: "R$", data: U.monthly.map(m => m.cost), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
+      options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
+      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
+  }
+
+  show("sec-daily", U.daily.length > 0);
+  if (U.daily.length) {
+    const dstats = U.dailyStats;
+    const dds = [{ type: "bar", label: "kWh/dia", data: U.daily.map(d => d.kwh),
+      backgroundColor: c => { const d = U.daily[c.dataIndex];
+        return dstats && d && d.kwh > dstats.limite ? C.ink : ocean(c); } }];
+    if (dstats) dds.push(
+      { type: "line", label: "mediana", data: U.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
+      { type: "line", label: "limite de dia atípico", data: U.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
+    chart("daily", { data: { labels: U.daily.map(d => d.label), datasets: dds }, options: base });
+  }
+
+  show("sec-hora", U.hourlyProfile.some(v => v > 0));
+  if (U.hourlyProfile.some(v => v > 0)) {
+    chart("hprofile", { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
+      datasets: [{ label: "média kWh por hora do dia", data: U.hourlyProfile, backgroundColor: ocean }] }, options: base });
+    chart("hseries", { type: "line", data: { labels: U.hourlySeries.map(p => p.t),
+      datasets: [{ label: "kWh", data: U.hourlySeries.map(p => p.kwh), borderColor: C.accent, pointRadius: 0, borderWidth: 1.25 }] },
+      options: { ...base, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
+  }
+
+  show("sec-disc", U.discrepancy.length > 0);
+  if (U.discrepancy.length) {
+    chart("disc", { type: "bar", data: { labels: U.discrepancy.map(d => d.label), datasets: [
+      { label: "diário (faturado)", data: U.discrepancy.map(d => d.daily), backgroundColor: ocean },
+      { label: "soma do horário", data: U.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base });
+  }
+}
+
+const pick = $("uc");
+DATA.ucs.forEach(u => pick.appendChild(new Option(u.uc, u.uc)));
+$("uc-pick").hidden = DATA.ucs.length < 2;
+const byUc = uc => DATA.ucs.find(u => u.uc === uc);
+const fromHash = () => byUc(new URLSearchParams(location.hash.slice(1)).get("uc"));
+const select = U => { pick.value = U.uc; render(U); };
+pick.addEventListener("change", () => { location.hash = "uc=" + pick.value; });
+window.addEventListener("hashchange", () => select(fromHash() || DATA.ucs[0]));
+select(fromHash() || DATA.ucs[0]);
+</script></body></html>

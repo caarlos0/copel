@@ -1,0 +1,159 @@
+"""Command line: argument dispatch and the commands themselves."""
+
+import csv
+import datetime
+import json
+import sys
+
+from . import config, report
+from .api import Copel
+from .db import connect, stored_ucs, sync
+from .fmt import dd_mm_yyyy
+
+USAGE = """Usage:
+  copel sync           incremental update of copel.db (default)
+  copel report [file]  HTML report with charts (needs a CDN to view)
+  copel dia            daily kWh stored in the db (table)
+  copel hora [D/M/Y]   hourly kWh for a day (default: yesterday)
+  copel consumo        monthly consumption history from the API (table)
+  copel json           monthly history as JSON, one entry per UC
+  copel faturas        invoices
+  copel csv > out.csv  monthly history as CSV, with a leading uc column"""
+
+
+def cmd_sync(c):
+    con = connect()
+    ucs, (m_ins, m_upd), (d_ins, d_upd), h_days = sync(c, con)
+    months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
+    days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
+    last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
+    hours = con.execute("SELECT COUNT(*) FROM consumo_hora").fetchone()[0]
+    hour_days = con.execute("SELECT COUNT(DISTINCT data) FROM consumo_hora").fetchone()[0]
+    con.close()
+    print(f"UCs sincronizadas: {', '.join(ucs)}")
+    print(f"mensal:  +{m_ins} novos, {m_upd} atualizados ({months} no total)")
+    print(f"diário:  +{d_ins} novos, {d_upd} atualizados ({days} no total, último {last_day})")
+    print(f"horário: +{h_days} dias novos ({hours} horas em {hour_days} dias)")
+    print(f"banco: {config.DB_PATH}")
+
+
+def cmd_consumo(c):
+    for i, uc in enumerate(c.all_ucs()):
+        rows = c.consumo_history(uc)
+        if i:
+            print()
+        print(f"UC {uc} - consumo mensal\n")
+        print(f"{'mês':>8}  {'kWh':>7}  {'fatura':>12}  {'dias'}")
+        for m in rows:
+            print(f"{m['mesReferencia']:>8}  {m['consumoTotalMes']:>7.0f}  "
+                  f"{m.get('valorFatura', ''):>12}  {len(m.get('consumoDia', []))}")
+
+
+def cmd_json(c):
+    out = [{"uc": uc, "consumo": c.consumo_history(uc)} for uc in c.all_ucs()]
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def cmd_csv(c):
+    w = csv.writer(sys.stdout)
+    w.writerow(["uc", "mesReferencia", "consumoTotalMes_kWh", "valorFatura",
+                "dataInicioFaturamento", "dataFimFaturamento"])
+    for uc in c.all_ucs():
+        for m in c.consumo_history(uc):
+            w.writerow([uc, m["mesReferencia"], m["consumoTotalMes"], m.get("valorFatura", ""),
+                        m.get("dataInicioFaturamento", ""), m.get("dataFimFaturamento", "")])
+
+
+def cmd_faturas(c):
+    print(json.dumps(c.faturas(), ensure_ascii=False, indent=2))
+
+
+def cmd_dia(c):
+    con = connect()
+    per_uc = [(uc, con.execute("SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
+                               (uc,)).fetchall()) for uc in stored_ucs(c, con)]
+    con.close()
+    per_uc = [(uc, rows) for uc, rows in per_uc if rows]
+    if not per_uc:
+        print("sem dados diários ainda - rode 'sync' primeiro")
+        return
+    for i, (uc, rows) in enumerate(per_uc):
+        if i:
+            print()
+        print(f"UC {uc}\n")
+        print(f"{'data':>12}  {'kWh':>5}")
+        for data, kwh in rows:
+            print(f"{dd_mm_yyyy(data):>12}  {kwh:>5}")
+        print(f"\n{len(rows)} dias, {sum(k for _, k in rows):.0f} kWh no total")
+
+
+def cmd_hora(c):
+    arg = sys.argv[2] if len(sys.argv) > 2 else None
+    if arg:
+        try:
+            d, m, y = (int(x) for x in arg.split("/"))
+        except ValueError:
+            raise SystemExit(f"data inválida: {arg} (use D/M/AAAA)")
+    else:
+        yd = datetime.date.today() - datetime.timedelta(days=1)
+        d, m, y = yd.day, yd.month, yd.year
+    iso = f"{y:04d}-{m:02d}-{d:02d}"
+    stored = False
+    for i, uc in enumerate(c.all_ucs()):
+        rows = c.consumo_hora(uc, d, m, y)
+        if i:
+            print()
+        print(f"UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
+        for r in rows:
+            print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
+        total = sum(r["consumo"] for r in rows)
+        print(f"\ntotal {total:.2f} kWh")
+        if total > 0:  # only store days that actually have hourly data
+            con = connect()
+            for r in rows:
+                con.execute("""
+                    INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
+                    VALUES (?,?,?,?, datetime('now'))
+                    ON CONFLICT(uc, data, hora) DO UPDATE SET
+                        consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
+                """, (uc, iso, r["hora"], r["consumo"]))
+            con.commit()
+            con.close()
+            stored = True
+        else:
+            print("(tudo zerado - não salvo; este medidor não tem resolução horária)")
+    if stored:
+        print(f"\nsalvo em {config.DB_PATH}")
+
+
+def cmd_report(c):
+    out = sys.argv[2] if len(sys.argv) > 2 else config.REPORT_PATH
+    con = connect()
+    ucs = [report.report_uc(con, uc) for uc in stored_ucs(c, con)]
+    con.close()
+    ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
+    if not ucs:
+        print("sem dados ainda - rode 'sync' primeiro")
+        return
+    payload = {
+        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "ucs": ucs,
+    }
+    with open(out, "w") as f:
+        f.write(report.render(payload))
+    print(f"gerado {out}")
+    for u in ucs:
+        print(f"  UC {u['uc']}: {len(u['monthly'])} ciclos, {len(u['daily'])} dias, "
+              f"{u['hourlyDays']} dias com dados horários")
+
+
+COMMANDS = {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "report": cmd_report,
+            "consumo": cmd_consumo, "json": cmd_json, "csv": cmd_csv,
+            "faturas": cmd_faturas}
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
+    if cmd not in COMMANDS:
+        raise SystemExit(f"comando desconhecido: {cmd}\n\n{USAGE}")
+    COMMANDS[cmd](Copel())

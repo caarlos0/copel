@@ -2,12 +2,11 @@
 """Tests for the multi-UC contract: every command must keep consumer units
 apart. Stdlib only, no network -- everything runs off a seeded SQLite file.
 
-    python3 -m unittest discover -v
+    uv run python -m unittest discover -v
 """
 
 import contextlib
 import csv
-import importlib.util
 import io
 import json
 import os
@@ -15,19 +14,7 @@ import sys
 import tempfile
 import unittest
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-
-
-def _import_copel():
-    """Import copel.py without running it, so the module's own .env and db
-    path can be pointed somewhere harmless."""
-    spec = importlib.util.spec_from_file_location("copel", os.path.join(ROOT, "copel.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-copel = _import_copel()
+from copel import api, cli, config, db, report
 
 A, B = "111111", "222222"  # A has hourly data, B does not
 
@@ -42,7 +29,7 @@ class FakeCopel:
     def ucs(self):
         return [{"numUC": u} for u in self._account]
 
-    all_ucs = copel.Copel.all_ucs
+    all_ucs = api.Copel.all_ucs
 
     def consumo_history(self, uc):
         return [{"mesReferencia": "01/2026", "consumoTotalMes": 100.0 if uc == A else 200.0,
@@ -51,8 +38,8 @@ class FakeCopel:
 
 
 def seed(db_path):
-    copel.DB_PATH = db_path
-    con = copel.db_connect()
+    config.DB_PATH = db_path
+    con = db.connect()
     for uc, kwh in ((A, 100.0), (B, 200.0)):
         con.execute("INSERT INTO consumo (uc, mes_referencia, ano, mes, consumo_kwh,"
                     " valor_fatura, data_inicio, data_fim, dias, raw_json, updated_at)"
@@ -80,18 +67,18 @@ class MultiUCTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self._db_path = copel.DB_PATH
-        self.addCleanup(lambda: setattr(copel, "DB_PATH", self._db_path))
+        self._db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", self._db_path))
         self.con = seed(os.path.join(self.tmp.name, "test.db"))
         self.addCleanup(self.con.close)
 
     def test_stored_ucs_lists_every_uc_but_honours_a_pinned_one(self):
-        self.assertEqual(copel._stored_ucs(None, self.con), [A, B])
-        self.assertEqual(copel._stored_ucs(FakeCopel(), self.con), [A, B])
-        self.assertEqual(copel._stored_ucs(FakeCopel(uc=B), self.con), [B])
+        self.assertEqual(db.stored_ucs(None, self.con), [A, B])
+        self.assertEqual(db.stored_ucs(FakeCopel(), self.con), [A, B])
+        self.assertEqual(db.stored_ucs(FakeCopel(uc=B), self.con), [B])
 
     def test_report_payload_is_scoped_to_one_uc(self):
-        a, b = copel._report_uc(self.con, A), copel._report_uc(self.con, B)
+        a, b = report.report_uc(self.con, A), report.report_uc(self.con, B)
         self.assertEqual([m["kwh"] for m in a["monthly"]], [100.0])
         self.assertEqual([m["kwh"] for m in b["monthly"]], [200.0])
         self.assertEqual([d["kwh"] for d in a["daily"]], [100.0])
@@ -102,8 +89,8 @@ class MultiUCTest(unittest.TestCase):
 
     def test_report_embeds_every_uc_and_marks_the_selector(self):
         out = os.path.join(self.tmp.name, "r.html")
-        sys.argv = ["copel.py", "report", out]
-        run(copel.cmd_report, FakeCopel())
+        sys.argv = ["copel", "report", out]
+        run(cli.cmd_report, FakeCopel())
         with open(out) as f:
             html = f.read()
         payload = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])
@@ -116,7 +103,7 @@ class MultiUCTest(unittest.TestCase):
         self.assertIn("fromHash() || DATA.ucs[0]", listener, listener)
 
     def test_dia_prints_one_block_per_uc_and_never_sums_them(self):
-        out = run(copel.cmd_dia, FakeCopel())
+        out = run(cli.cmd_dia, FakeCopel())
         self.assertIn(f"UC {A}", out)
         self.assertIn(f"UC {B}", out)
         self.assertIn("1 dias, 100 kWh no total", out)
@@ -124,17 +111,17 @@ class MultiUCTest(unittest.TestCase):
         self.assertNotIn("300 kWh", out, "the two UCs were summed together")
 
     def test_dia_honours_a_pinned_uc(self):
-        out = run(copel.cmd_dia, FakeCopel(uc=B))
+        out = run(cli.cmd_dia, FakeCopel(uc=B))
         self.assertIn(f"UC {B}", out)
         self.assertNotIn(f"UC {A}", out)
 
     def test_csv_leads_with_a_uc_column_covering_both_units(self):
-        rows = list(csv.reader(io.StringIO(run(copel.cmd_csv, FakeCopel()))))
+        rows = list(csv.reader(io.StringIO(run(cli.cmd_csv, FakeCopel()))))
         self.assertEqual(rows[0][0], "uc")
         self.assertEqual([r[0] for r in rows[1:]], [A, B])
 
     def test_json_is_a_list_holding_every_uc(self):
-        out = json.loads(run(copel.cmd_json, FakeCopel()))
+        out = json.loads(run(cli.cmd_json, FakeCopel()))
         self.assertIsInstance(out, list)
         self.assertEqual([e["uc"] for e in out], [A, B])
 
@@ -145,10 +132,10 @@ class MultiUCTest(unittest.TestCase):
         self.assertEqual(FakeCopel(uc=A).all_ucs(), [A])
 
     def test_empty_db_reports_nothing_rather_than_crashing(self):
-        copel.DB_PATH = os.path.join(self.tmp.name, "empty.db")
-        sys.argv = ["copel.py", "report", os.path.join(self.tmp.name, "empty.html")]
-        self.assertIn("rode 'sync' primeiro", run(copel.cmd_report, FakeCopel()))
-        self.assertIn("rode 'sync' primeiro", run(copel.cmd_dia, FakeCopel()))
+        config.DB_PATH = os.path.join(self.tmp.name, "empty.db")
+        sys.argv = ["copel", "report", os.path.join(self.tmp.name, "empty.html")]
+        self.assertIn("rode 'sync' primeiro", run(cli.cmd_report, FakeCopel()))
+        self.assertIn("rode 'sync' primeiro", run(cli.cmd_dia, FakeCopel()))
 
 
 if __name__ == "__main__":
