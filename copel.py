@@ -141,26 +141,24 @@ class Copel:
 
     @property
     def device_id(self):
-        """A device id registered to Copel. Taken from .env, else a persisted
-        synthetic one, else generated once and saved to .copel_state.json."""
-        if self._device_id:
-            return self._device_id
-        state = _load_state()
-        if state.get("device_id"):
-            self._device_id = state["device_id"]
-            self._copel_id = self._copel_id or state.get("copel_id")
-            return self._device_id
-        device_id = secrets.token_hex(32)
-        copel_id = self._register(device_id)
-        self._device_id, self._copel_id = device_id, copel_id
-        _save_state({"device_id": device_id, "copel_id": copel_id})
-        return device_id
+        """A device id registered to Copel. Taken from .env, else the persisted
+        synthetic one, else a freshly generated one (registered on first use)."""
+        if not self._device_id:
+            self._device_id = _load_state().get("device_id") or secrets.token_hex(32)
+        return self._device_id
 
     @property
     def copel_id(self):
-        """Account/device id paired with device_id (returned by registration)."""
+        """Account id paired with device_id. Reuses the persisted pair and
+        registers only when there is none for this device; a login needs the
+        copelId that device_id was registered with."""
+        if not self._copel_id:
+            state = _load_state()
+            if state.get("device_id") == self.device_id:
+                self._copel_id = state.get("copel_id")
         if not self._copel_id:
             self._copel_id = self._register(self.device_id)
+            _save_state({"device_id": self.device_id, "copel_id": self._copel_id})
         return self._copel_id
 
     def login(self):
