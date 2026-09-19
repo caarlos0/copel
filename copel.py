@@ -900,9 +900,10 @@ REPORT_HTML = r"""<!doctype html>
   #destaques div { background: var(--surface); border: 1px solid var(--border);
                    border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-2); }
 
-  footer { border-top: 1px solid var(--border); padding: 28px 0 96px;
-           display: flex; flex-wrap: wrap; gap: 12px 28px;
-           color: var(--ink-3); font-size: 12.5px; }
+  /* .wrap is a class, so it outranks a bare `footer` selector: match it. */
+  footer.wrap { border-top: 1px solid var(--border); padding: 32px 24px 112px;
+                display: flex; flex-wrap: wrap; justify-content: center;
+                gap: 12px 32px; color: var(--ink-3); font-size: 12.5px; }
   footer a { color: var(--accent); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
 
@@ -946,7 +947,7 @@ REPORT_HTML = r"""<!doctype html>
     .chart canvas { height: 190px !important; width: auto !important;
                     max-width: 100% !important; display: block; margin: 0 auto; }
     #sec-analise, #sec-pordia, #sec-monthly, #sec-daily, #sec-hora, #sec-disc { display: none; }
-    footer { padding: 6px 0 0; gap: 4px 14px; font-size: 6.4px; }
+    footer.wrap { padding: 7px 0 0; gap: 4px 16px; font-size: 6.4px; }
   }
 </style></head><body>
 <header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div>
