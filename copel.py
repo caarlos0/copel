@@ -869,7 +869,7 @@ REPORT_HTML = r"""<!doctype html>
   [hidden] { display: none !important; }
   header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
 
-  main { padding-bottom: 128px; }
+  main { padding-bottom: 96px; }
   section { margin: 72px 0; }
   h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
        color: var(--ink-3); margin: 0 0 24px; }
@@ -899,6 +899,12 @@ REPORT_HTML = r"""<!doctype html>
   #destaques { display: grid; gap: 20px; }
   #destaques div { background: var(--surface); border: 1px solid var(--border);
                    border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-2); }
+
+  footer { border-top: 1px solid var(--border); padding: 28px 0 96px;
+           display: flex; flex-wrap: wrap; gap: 12px 28px;
+           color: var(--ink-3); font-size: 12.5px; }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
 
   @media (max-width: 640px) { header { padding-top: 64px; } section { margin: 56px 0; } }
 
@@ -940,6 +946,7 @@ REPORT_HTML = r"""<!doctype html>
     .chart canvas { height: 190px !important; width: auto !important;
                     max-width: 100% !important; display: block; margin: 0 auto; }
     #sec-analise, #sec-pordia, #sec-monthly, #sec-daily, #sec-hora, #sec-disc { display: none; }
+    footer { padding: 6px 0 0; gap: 4px 14px; font-size: 6.4px; }
   }
 </style></head><body>
 <header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div>
@@ -984,6 +991,10 @@ REPORT_HTML = r"""<!doctype html>
     <p class="note">Total diário faturado contra a soma do feed horário no mesmo dia.</p>
     <div class="chart"><canvas id="disc"></canvas></div></section>
 </main>
+<footer class="wrap">
+  <a href="https://github.com/caarlos0/copel">github.com/caarlos0/copel</a>
+  <a href="https://caarlos0.dev">caarlos0.dev</a>
+</footer>
 <script>
 const DATA = __PAYLOAD__;
 const $ = id => document.getElementById(id);
