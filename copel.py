@@ -15,7 +15,7 @@ Configuration lives entirely in .env (gitignored):
 
 Usage:
   python3 copel.py sync           incremental update of copel.sqlite (default)
-  python3 copel.py report [file]  self-contained HTML report with charts
+  python3 copel.py report [file]  HTML report with charts (needs a CDN to view)
   python3 copel.py dia            daily kWh stored in the db (table)
   python3 copel.py hora [D/M/Y]   hourly kWh for a day (default: yesterday)
   python3 copel.py consumo        monthly consumption history from the API (table)

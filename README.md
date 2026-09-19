@@ -53,7 +53,7 @@ HTTPS client authenticates and reads data fine.
 
 ```sh
 python3 copel.py sync            # default: update copel.sqlite (monthly + daily + hourly)
-python3 copel.py report [file]   # self-contained HTML report (pt-BR) with analysis + charts
+python3 copel.py report [file]   # single-file HTML report (pt-BR) with analysis + charts
 python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
@@ -62,8 +62,9 @@ python3 copel.py csv > out.csv   # monthly history as CSV
 python3 copel.py faturas         # invoices
 ```
 
-`report` reads `copel.sqlite` and writes `copel-report.html` (pt-BR, Chart.js via
-CDN). It is an analysis, not just charts:
+`report` reads `copel.sqlite` and writes `copel-report.html`: one file with your
+data embedded, but Chart.js and the fonts load from a CDN, so viewing it needs
+internet access. It is an analysis, not just charts:
 
 - **Data confidence first** — how stale each feed is, gaps in the daily series,
   and how far the hourly feed diverges from billed totals.
