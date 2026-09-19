@@ -39,6 +39,12 @@ Static values (from the APK + Firebase Remote Config):
 - daily (current billing cycle only):
   `GET {BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar`
   → `{"consumos":[{"data":"DD/MM/YYYY","consumo":kWh}, ...]}`
+- hourly (one day; date parts non-zero-padded, after a literal `data/` segment):
+  `GET {BASE_WWW}/v2/smart/consumo/diario/{uc}/data/{d}/{m}/{yyyy}/listar`
+  → `{"consumos":[{"hora":"HH:00:00","consumo":kWh}, ...]}`. Lagged rolling
+  window (~previous 2 weeks); recent and old days come back all-zero, and some
+  meters never populate it. The hour sums are lower than the `mensal` daily
+  totals — looks like a different/partial measurement basis.
 - monthly per year:
   `GET {BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={YYYY}`
   → `{"dadosConsumo":[{"mesReferencia","consumoTotalMes","valorFatura","consumoDia":[]}]}`
@@ -172,9 +178,13 @@ Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal
 - **`informe-consumo-gcp` → `RIC19 "não é REI GCP"`** and `grafico-consumo`'s
   `consumoDia` is empty for this UC. Daily comes only from
   `v2/smart/consumo/mensal/{uc}/atual/listar`, which returns the current cycle.
-- **Not solved:** past-period daily and the hourly `v2/smart/consumo/diario/...`
-  endpoint (route exists, `400` on every date format we tried — needs a capture
-  of the "previous period" / single-day tap to learn the exact format).
+- **Hourly date format.** The `diario` route splits the date into non-zero-padded
+  segments after a literal `data/`: `.../diario/{uc}/data/{d}/{m}/{yyyy}/listar`.
+  Earlier guesses failed because `dd/MM/yyyy` in one segment hits Tomcat's
+  encoded-slash rejection (`400`), and other single tokens `404`. Found by
+  capturing a single-day tap in "minha energia".
+- **Still not solved:** past-period *daily* (the `mensal/{uc}/{X}/listar`
+  selector for cycles other than `atual`).
 - **Backend echoes doubled paths in 4xx errors** (`.../x/x`); it's cosmetic, not
   a routing signal. Distinguish real cases by `404` (no route) vs `400` (route
   ok, bad params).

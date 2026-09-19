@@ -51,8 +51,9 @@ HTTPS client authenticates and reads data fine.
 ## Usage
 
 ```sh
-python3 copel.py sync            # default: update copel.sqlite (monthly + daily)
+python3 copel.py sync            # default: update copel.sqlite (monthly + daily + hourly)
 python3 copel.py dia             # print stored daily kWh
+python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
 python3 copel.py json            # monthly history as JSON (for dashboards)
 python3 copel.py csv > out.csv   # monthly history as CSV
@@ -63,19 +64,25 @@ Query the database directly for dashboards:
 
 ```sh
 sqlite3 copel.sqlite "SELECT data, consumo_kwh FROM consumo_dia ORDER BY data"
+sqlite3 copel.sqlite "SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data, hora"
 ```
 
-### Keeping daily history complete
+### Keeping history complete
 
-The daily endpoint only exposes the **current open billing cycle** (~last 20-30
-days). Run `sync` regularly (for example a daily `cron`/`launchd` job) and the
-`consumo_dia` table accumulates a full day-by-day history over time.
+Both feeds are windowed, so run `sync` regularly (for example a daily
+`cron`/`launchd` job) and the tables accumulate history over time:
+
+- **daily** is exposed only for the current open billing cycle (~last 20-30 days).
+- **hourly** is a lagged, rolling window (roughly the previous ~2 weeks); `sync`
+  looks back `HOURLY_LOOKBACK_DAYS` (45) and stores each day once it appears.
+  Some meters report daily totals only, so hourly may be empty.
 
 ## Database
 
 `copel.sqlite`:
 
 - **`consumo_dia`** — `uc`, `data` (ISO `YYYY-MM-DD`), `consumo_kwh`, `updated_at`.
+- **`consumo_hora`** — `uc`, `data`, `hora` (`HH:00:00`), `consumo_kwh`, `updated_at`.
 - **`consumo`** — monthly: `uc`, `mes_referencia`, `ano`, `mes`, `consumo_kwh`,
   `valor_fatura`, billing dates, and the full month object in `raw_json`.
 
@@ -89,6 +96,7 @@ days). Run `sync` regularly (for example a daily `cron`/`launchd` job) and the
    (~20 min).
 3. Read data with that token:
    - daily: `GET /mblweb/ws/rest/v2/smart/consumo/mensal/{uc}/atual/listar`
+   - hourly: `GET /mblweb/ws/rest/v2/smart/consumo/diario/{uc}/data/{d}/{m}/{yyyy}/listar`
    - monthly: `GET .../mbl-rei-api/grafico-consumo/uc/{uc}?anoReferencia={year}`
 
    `uc` is auto-discovered from `GET /mblweb/ws/rest/uc/v3/listar`.

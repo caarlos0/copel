@@ -16,6 +16,7 @@ Configuration lives entirely in .env (gitignored):
 Usage:
   python3 copel.py sync           incremental update of copel.sqlite (default)
   python3 copel.py dia            daily kWh stored in the db (table)
+  python3 copel.py hora [D/M/Y]   hourly kWh for a day (default: yesterday)
   python3 copel.py consumo        monthly consumption history from the API (table)
   python3 copel.py json           full monthly history as JSON (for dashboards)
   python3 copel.py faturas        invoices
@@ -23,6 +24,7 @@ Usage:
 """
 
 import csv
+import datetime
 import json
 import os
 import secrets
@@ -42,6 +44,10 @@ BASE_API = "https://api.copel.com/appcopel/dis/mbl/mbl-rei-api"
 BASE_AUTH = "https://api.copel.com/appcopel/hol/pcm/pcm-auth-api"
 BASIC = "Basic bWJsYXBwMjU6QHI0KmEmVTNDTGN1TG8="
 X_API_KEY = "maN6gxYo1PKnJYR1T5wMc1KJ3AHS3GhwJj2mkwinG05TuI1E"
+
+# Hourly data is a lagged, rolling window (roughly the previous ~2 weeks). Look
+# back this many days each sync; already-captured days are skipped.
+HOURLY_LOOKBACK_DAYS = 45
 
 
 def _load_env():
@@ -202,6 +208,17 @@ class Copel:
         )
         return json.loads(body).get("consumos", [])
 
+    def consumo_hora(self, uc, day, month, year):
+        """Per-hour kWh for one day: [{"hora": "HH:00:00", "consumo": kWh}].
+        Date parts are non-zero-padded. Note: many meters report daily totals
+        only, so every hour may come back as 0."""
+        _, body = self._call(
+            "GET",
+            f"{BASE_WWW}/v2/smart/consumo/diario/{uc}/data/{int(day)}/{int(month)}/{int(year)}/listar",
+            chave=self.chave,
+        )
+        return json.loads(body).get("consumos", [])
+
     def consumo_history(self, uc):
         rows = []
         for ano in self.anos(uc):
@@ -243,6 +260,16 @@ def db_connect():
             PRIMARY KEY (uc, data)
         )
     """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS consumo_hora (
+            uc          TEXT NOT NULL,
+            data        TEXT NOT NULL,             -- ISO YYYY-MM-DD
+            hora        TEXT NOT NULL,             -- HH:00:00
+            consumo_kwh REAL,
+            updated_at  TEXT DEFAULT (datetime('now')),
+            PRIMARY KEY (uc, data, hora)
+        )
+    """)
     con.commit()
     return con
 
@@ -261,7 +288,7 @@ def sync(c, con):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
     year plus newer years), and upsert the current cycle's daily rows."""
     ucs = [c.uc()] if c._uc else [u["numUC"] for u in c.ucs()]
-    inserted = updated = day_ins = day_upd = 0
+    inserted = updated = day_ins = day_upd = hour_days = 0
     for uc in ucs:
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
         max_year = row[0]
@@ -317,20 +344,43 @@ def sync(c, con):
                 ON CONFLICT(uc, data) DO UPDATE SET
                     consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
             """, (uc, iso, kwh))
+
+        # hourly consumption for the lagged rolling window
+        today = datetime.date.today()
+        for i in range(1, HOURLY_LOOKBACK_DAYS + 1):
+            dt = today - datetime.timedelta(days=i)
+            iso = dt.isoformat()
+            if con.execute("SELECT 1 FROM consumo_hora WHERE uc = ? AND data = ? LIMIT 1",
+                           (uc, iso)).fetchone():
+                continue  # already captured
+            hours = c.consumo_hora(uc, dt.day, dt.month, dt.year)
+            if not any(r.get("consumo", 0) for r in hours):
+                continue  # not available yet (recent lag) or no hourly resolution
+            for r in hours:
+                con.execute("""
+                    INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
+                    VALUES (?,?,?,?, datetime('now'))
+                    ON CONFLICT(uc, data, hora) DO UPDATE SET
+                        consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
+                """, (uc, iso, r["hora"], r.get("consumo")))
+            hour_days += 1
         con.commit()
-    return ucs, (inserted, updated), (day_ins, day_upd)
+    return ucs, (inserted, updated), (day_ins, day_upd), hour_days
 
 
 def cmd_sync(c):
     con = db_connect()
-    ucs, (m_ins, m_upd), (d_ins, d_upd) = sync(c, con)
+    ucs, (m_ins, m_upd), (d_ins, d_upd), h_days = sync(c, con)
     months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
     days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
     last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
+    hours = con.execute("SELECT COUNT(*) FROM consumo_hora").fetchone()[0]
+    hour_days = con.execute("SELECT COUNT(DISTINCT data) FROM consumo_hora").fetchone()[0]
     con.close()
     print(f"synced UCs: {', '.join(ucs)}")
     print(f"monthly: +{m_ins} new, {m_upd} updated ({months} total)")
     print(f"daily:   +{d_ins} new, {d_upd} updated ({days} total, latest {last_day})")
+    print(f"hourly:  +{h_days} new days ({hours} hours over {hour_days} days)")
     print(f"db: {DB_PATH}")
 
 
@@ -378,8 +428,39 @@ def cmd_dia(c):
     print(f"\n{len(rows)} days, {sum(k for _, k in rows):.0f} kWh total")
 
 
+def cmd_hora(c):
+    arg = sys.argv[2] if len(sys.argv) > 2 else None
+    if arg:
+        d, m, y = (int(x) for x in arg.split("/"))
+    else:
+        yd = datetime.date.today() - datetime.timedelta(days=1)
+        d, m, y = yd.day, yd.month, yd.year
+    uc = c.uc()
+    rows = c.consumo_hora(uc, d, m, y)
+    iso = f"{y:04d}-{m:02d}-{d:02d}"
+    print(f"UC {uc} - hourly {d:02d}/{m:02d}/{y}\n")
+    for r in rows:
+        print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
+    total = sum(r["consumo"] for r in rows)
+    print(f"\ntotal {total:.2f} kWh")
+    if total > 0:  # only store days that actually have hourly data
+        con = db_connect()
+        for r in rows:
+            con.execute("""
+                INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
+                VALUES (?,?,?,?, datetime('now'))
+                ON CONFLICT(uc, data, hora) DO UPDATE SET
+                    consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
+            """, (uc, iso, r["hora"], r["consumo"]))
+        con.commit()
+        con.close()
+        print(f"stored in {DB_PATH}")
+    else:
+        print("(all zeros - not stored; this meter has no hourly resolution)")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
     c = Copel()
-    {"sync": cmd_sync, "dia": cmd_dia, "consumo": cmd_consumo, "json": cmd_json,
-     "csv": cmd_csv, "faturas": cmd_faturas}.get(cmd, cmd_sync)(c)
+    {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "consumo": cmd_consumo,
+     "json": cmd_json, "csv": cmd_csv, "faturas": cmd_faturas}.get(cmd, cmd_sync)(c)
