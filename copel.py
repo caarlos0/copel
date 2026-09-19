@@ -117,18 +117,26 @@ class Copel:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode("utf-8", "replace")
 
+    def _json(self, method, url, body=None, chave=None):
+        """Call and decode JSON, failing loudly on a non-2xx status. Without
+        this every caller would read an error body as empty data and a failed
+        sync would look like a successful one."""
+        status, body = self._call(method, url, body, chave)
+        if not 200 <= status < 300:
+            raise SystemExit(f"{method} {url} falhou ({status}): {body[:200]}")
+        return json.loads(body)
+
     def _register(self, device_id):
         """Register a device and return its copelId. A synthetic (random)
         deviceId registers fine without a push token; the returned copelId is
         paired with it and used to authenticate the account."""
-        _, body = self._call(
+        data = self._json(
             "POST",
             f"{BASE_WWW}/app/v3/dispositivo/registrar",
             {"deviceId": device_id, "so": "I", "notificacao": False, "token": ""},
         )
-        data = json.loads(body)
         if not data.get("copelId"):
-            raise SystemExit(f"device registration failed: {body[:200]}")
+            raise SystemExit(f"registro do dispositivo falhou: {json.dumps(data)[:200]}")
         return data["copelId"]
 
     @property
@@ -177,8 +185,7 @@ class Copel:
         return self._chave
 
     def ucs(self):
-        _, body = self._call("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave)
-        return json.loads(body).get("listaUcs", [])
+        return self._json("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave).get("listaUcs", [])
 
     def uc(self):
         """Consumer unit. From .env if set, else the first UC on the account."""
@@ -187,39 +194,35 @@ class Copel:
         return self._uc
 
     def anos(self, uc):
-        _, body = self._call("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
-        return json.loads(body)
+        return self._json("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
 
     def consumo_ano(self, uc, ano):
         """Monthly consumption for one year."""
-        _, body = self._call(
+        return self._json(
             "GET",
             f"{BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
             chave=self.chave,
-        )
-        return json.loads(body).get("dadosConsumo", [])
+        ).get("dadosConsumo", [])
 
     def consumo_diario(self, uc):
         """Per-day kWh for the current billing cycle. Returns a list of
         {"data": "DD/MM/YYYY", "consumo": kWh}. Run regularly to accumulate a
         full daily history (the endpoint only exposes the open cycle)."""
-        _, body = self._call(
+        return self._json(
             "GET",
             f"{BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar",
             chave=self.chave,
-        )
-        return json.loads(body).get("consumos", [])
+        ).get("consumos", [])
 
     def consumo_hora(self, uc, day, month, year):
         """Per-hour kWh for one day: [{"hora": "HH:00:00", "consumo": kWh}].
         Date parts are non-zero-padded. Note: many meters report daily totals
         only, so every hour may come back as 0."""
-        _, body = self._call(
+        return self._json(
             "GET",
             f"{BASE_WWW}/v2/smart/consumo/diario/{uc}/data/{int(day)}/{int(month)}/{int(year)}/listar",
             chave=self.chave,
-        )
-        return json.loads(body).get("consumos", [])
+        ).get("consumos", [])
 
     def consumo_history(self, uc):
         rows = []
@@ -229,8 +232,7 @@ class Copel:
         return rows
 
     def faturas(self):
-        _, body = self._call("GET", f"{BASE_WWW}/fatura/v3/documento/{CPF}/listar", chave=self.chave)
-        return json.loads(body)
+        return self._json("GET", f"{BASE_WWW}/fatura/v3/documento/{CPF}/listar", chave=self.chave)
 
 
 # --- SQLite persistence -----------------------------------------------------
