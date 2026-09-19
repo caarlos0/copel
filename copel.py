@@ -6,12 +6,12 @@ Copel's API. Certificate pinning lives in the app, not the server, so a plain
 HTTPS client works.
 
 Configuration lives entirely in .env (gitignored):
-  CPF         your login document
-  PASS        your login password
-  DEVICE_ID   optional; a synthetic one is generated and persisted in
-              .copel_state.json on first run
-  COPEL_ID    optional; derived from the device id when omitted
-  UC          optional; auto-discovered when omitted
+  COPEL_CPF        your login document
+  COPEL_PASSWORD   your login password
+  DEVICE_ID        optional; a synthetic one is generated and persisted in
+                   .copel_state.json on first run
+  COPEL_ID         optional; derived from the device id when omitted
+  UC               optional; auto-discovered when omitted
 
 Usage:
   python3 copel.py sync           incremental update of copel.sqlite (default)
@@ -73,8 +73,8 @@ def _save_state(state):
     json.dump(state, open(STATE_PATH, "w"), indent=2)
 
 
-CPF = _cfg("CPF")
-PASS = _cfg("PASS")
+CPF = _cfg("COPEL_CPF")
+PASS = _cfg("COPEL_PASSWORD")
 
 
 class Copel:
@@ -150,7 +150,7 @@ class Copel:
     def login(self):
         """Mint a fresh chave-acesso from CPF + password."""
         if not (CPF and PASS):
-            raise SystemExit("Set CPF and PASS in .env")
+            raise SystemExit("Set COPEL_CPF and COPEL_PASSWORD in .env")
         status, body = self._call(
             "POST",
             f"{BASE_AUTH}/auth/authorize",

@@ -5,9 +5,10 @@ everything here targets the private endpoints used by the Copel mobile app
 (`com.copel.mbf`, iOS, Flutter, v4.7.0). Redo this when the app bumps versions,
 rotates keys, or changes endpoints.
 
-Account-specific values (`CPF`, `PASS`, `DEVICE_ID`, `COPEL_ID`, `UC`,
-`chaveAcesso`) are personal and live in `.env` — never commit them. The static
-app values below are the same for every install and are already in `copel.py`.
+Account-specific values (`COPEL_CPF`, `COPEL_PASSWORD`, `DEVICE_ID`, `COPEL_ID`,
+`UC`, `chaveAcesso`) are personal and live in `.env` — never commit them. The
+static app values below are the same for every install and are already in
+`copel.py`.
 
 ## TL;DR of the working flow
 

@@ -33,10 +33,10 @@ HTTPS client authenticates and reads data fine.
    cp .env.example .env
    ```
 
-   Only `CPF` and `PASS` are required. On first run the client registers a
-   synthetic device, saves it to `.copel_state.json`, and reuses it thereafter;
-   `DEVICE_ID`, `COPEL_ID`, and `UC` are optional overrides, all derived
-   otherwise.
+   Only `COPEL_CPF` and `COPEL_PASSWORD` are required. On first run the client
+   registers a synthetic device, saves it to `.copel_state.json`, and reuses it
+   thereafter; `DEVICE_ID`, `COPEL_ID`, and `UC` are optional overrides, all
+   derived otherwise.
 
    `.env`, `.copel_state.json`, and `copel.sqlite` are git-ignored (secrets and
    personal data). The static app credentials are baked into `copel.py`; they
