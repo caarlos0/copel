@@ -889,6 +889,45 @@ REPORT_HTML = r"""<!doctype html>
                    border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-2); }
 
   @media (max-width: 640px) { header { padding-top: 64px; } section { margin: 56px 0; } }
+
+  /* Print: one A4 page with the decision content. The historical and
+     exploratory charts are dropped - they are for reading on screen. */
+  @media print {
+    @page { size: A4 portrait; margin: 9mm; }
+    :root { --shadow-1: none; --shadow-2: none; --radius: 6px; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { background: #fff; }
+    body { font-size: 7.6px; line-height: 1.45; }
+    .wrap { max-width: none; padding: 0; }
+    main { padding: 0; }
+    header { padding: 0; }
+    h1 { font-size: 13px; }
+    #sub { font-size: 7px; margin-top: 3px; }
+    header::after { height: 2px; margin-top: 7px; }
+    section { margin: 9px 0; break-inside: avoid; }
+    h2 { font-size: 7px; margin-bottom: 5px; letter-spacing: .08em; }
+    h3 { font-size: 7.6px; margin: 7px 0 1px; }
+    p { margin: 0 0 4px; }
+    .note { font-size: 6.8px; line-height: 1.4; }
+    .card, .chart, #confianca, #destaques div { box-shadow: none; break-inside: avoid; }
+    .cards { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .card { padding: 7px 8px; }
+    .card .k { font-size: 6.2px; }
+    .card .v { font-size: 10.5px; margin-top: 4px; }
+    .card .n { font-size: 6.2px; margin-top: 3px; line-height: 1.35; }
+    #confianca { padding: 7px 10px; }
+    #confianca ul { font-size: 6.8px; padding-left: 11px; }
+    #confianca li { margin: 2px 0; }
+    #destaques { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    #destaques div { padding: 8px 10px; font-size: 7.4px; }
+    /* canvases are bitmaps sized for the screen; Chart.js cannot repaint
+       them in time for the print snapshot, so scale them down uniformly
+       instead - driving width from a fixed height keeps their own ratio. */
+    .chart { height: auto; padding: 6px; }
+    .chart canvas { height: 190px !important; width: auto !important;
+                    max-width: 100% !important; display: block; margin: 0 auto; }
+    #sec-analise, #sec-pordia, #sec-monthly, #sec-daily, #sec-hora, #sec-disc { display: none; }
+  }
 </style></head><body>
 <header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div></header>
 <main class="wrap">
@@ -915,7 +954,7 @@ REPORT_HTML = r"""<!doctype html>
       e o valor da fatura dividido pelo consumo.</p>
     <div class="chart"><canvas id="pordia"></canvas></div></section>
 
-  <section><h2>Consumo mensal e valor da fatura</h2>
+  <section id="sec-monthly"><h2>Consumo mensal e valor da fatura</h2>
     <div class="chart"><canvas id="monthly"></canvas></div></section>
 
   <section id="sec-daily"><h2>Consumo diário</h2>
