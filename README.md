@@ -25,6 +25,12 @@ HTTPS client authenticates and reads data fine.
 
 - Python 3.9+ (standard library only — no dependencies).
 
+Tests are standard-library `unittest` and need no account or network:
+
+```sh
+python3 -m unittest discover
+```
+
 ## Setup
 
 1. Create your `.env` and fill in your Copel login:
@@ -58,7 +64,7 @@ python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
 python3 copel.py json            # monthly history as JSON, one entry per UC
-python3 copel.py csv > out.csv   # monthly history as CSV
+python3 copel.py csv > out.csv   # monthly history as CSV, with a leading uc column
 python3 copel.py faturas         # invoices
 ```
 

@@ -19,9 +19,9 @@ Usage:
   python3 copel.py dia            daily kWh stored in the db (table)
   python3 copel.py hora [D/M/Y]   hourly kWh for a day (default: yesterday)
   python3 copel.py consumo        monthly consumption history from the API (table)
-  python3 copel.py json           full monthly history as JSON (for dashboards)
+  python3 copel.py json           monthly history as JSON, one entry per UC
   python3 copel.py faturas        invoices
-  python3 copel.py csv > out.csv  monthly history as CSV
+  python3 copel.py csv > out.csv  monthly history as CSV, with a leading uc column
 """
 
 import calendar
@@ -194,12 +194,6 @@ class Copel:
 
     def ucs(self):
         return self._json("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave).get("listaUcs", [])
-
-    def uc(self):
-        """Consumer unit. From .env if set, else the first UC on the account."""
-        if not self._uc:
-            self._uc = self.ucs()[0]["numUC"]
-        return self._uc
 
     def all_ucs(self):
         """The UC from .env if set, else every UC on the account."""
@@ -413,7 +407,9 @@ def cmd_sync(c):
 def cmd_consumo(c):
     for i, uc in enumerate(c.all_ucs()):
         rows = c.consumo_history(uc)
-        print(f"{chr(10) if i else ''}UC {uc} - consumo mensal\n")
+        if i:
+            print()
+        print(f"UC {uc} - consumo mensal\n")
         print(f"{'mês':>8}  {'kWh':>7}  {'fatura':>12}  {'dias'}")
         for m in rows:
             print(f"{m['mesReferencia']:>8}  {m['consumoTotalMes']:>7.0f}  "
@@ -449,7 +445,9 @@ def cmd_dia(c):
         print("sem dados diários ainda - rode 'sync' primeiro")
         return
     for i, (uc, rows) in enumerate(per_uc):
-        print(f"{chr(10) if i else ''}UC {uc}\n")
+        if i:
+            print()
+        print(f"UC {uc}\n")
         print(f"{'data':>12}  {'kWh':>5}")
         for data, kwh in rows:
             print(f"{_dmy(data):>12}  {kwh:>5}")
@@ -467,9 +465,12 @@ def cmd_hora(c):
         yd = datetime.date.today() - datetime.timedelta(days=1)
         d, m, y = yd.day, yd.month, yd.year
     iso = f"{y:04d}-{m:02d}-{d:02d}"
+    stored = False
     for i, uc in enumerate(c.all_ucs()):
         rows = c.consumo_hora(uc, d, m, y)
-        print(f"{chr(10) if i else ''}UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
+        if i:
+            print()
+        print(f"UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
         for r in rows:
             print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
         total = sum(r["consumo"] for r in rows)
@@ -485,9 +486,11 @@ def cmd_hora(c):
                 """, (uc, iso, r["hora"], r["consumo"]))
             con.commit()
             con.close()
-            print(f"salvo em {DB_PATH}")
+            stored = True
         else:
             print("(tudo zerado - não salvo; este medidor não tem resolução horária)")
+    if stored:
+        print(f"\nsalvo em {DB_PATH}")
 
 
 def _brl(s):
@@ -1138,7 +1141,7 @@ const byUc = uc => DATA.ucs.find(u => u.uc === uc);
 const fromHash = () => byUc(new URLSearchParams(location.hash.slice(1)).get("uc"));
 const select = U => { pick.value = U.uc; render(U); };
 pick.addEventListener("change", () => { location.hash = "uc=" + pick.value; });
-window.addEventListener("hashchange", () => { const U = fromHash(); if (U) select(U); });
+window.addEventListener("hashchange", () => select(fromHash() || DATA.ucs[0]));
 select(fromHash() || DATA.ucs[0]);
 </script></body></html>"""
 
