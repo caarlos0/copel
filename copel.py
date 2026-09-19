@@ -72,13 +72,21 @@ def _cfg(key):
 
 
 def _load_state():
-    if os.path.exists(STATE_PATH):
-        return json.load(open(STATE_PATH))
-    return {}
+    """Persisted device pair. An unreadable or truncated file is treated as
+    absent, so a bad write cannot leave every command failing on startup."""
+    try:
+        with open(STATE_PATH) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
 
 
 def _save_state(state):
-    json.dump(state, open(STATE_PATH, "w"), indent=2)
+    tmp = STATE_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp, STATE_PATH)
 
 
 CPF = _cfg("COPEL_CPF")
