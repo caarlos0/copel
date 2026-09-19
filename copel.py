@@ -19,9 +19,9 @@ Usage:
   python3 copel.py dia            daily kWh stored in the db (table)
   python3 copel.py hora [D/M/Y]   hourly kWh for a day (default: yesterday)
   python3 copel.py consumo        monthly consumption history from the API (table)
-  python3 copel.py json           full monthly history as JSON (for dashboards)
+  python3 copel.py json           monthly history as JSON, one entry per UC
   python3 copel.py faturas        invoices
-  python3 copel.py csv > out.csv  monthly history as CSV
+  python3 copel.py csv > out.csv  monthly history as CSV, with a leading uc column
 """
 
 import calendar
@@ -195,11 +195,9 @@ class Copel:
     def ucs(self):
         return self._json("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave).get("listaUcs", [])
 
-    def uc(self):
-        """Consumer unit. From .env if set, else the first UC on the account."""
-        if not self._uc:
-            self._uc = self.ucs()[0]["numUC"]
-        return self._uc
+    def all_ucs(self):
+        """The UC from .env if set, else every UC on the account."""
+        return [self._uc] if self._uc else [u["numUC"] for u in self.ucs()]
 
     def anos(self, uc):
         return self._json("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
@@ -286,15 +284,14 @@ def db_connect():
     return con
 
 
-def _stored_uc(c, con):
-    """UC to read the stored data of: the configured one, else the first UC in
-    the db. Stays offline so the db commands work without a login."""
+def _stored_ucs(c, con):
+    """UCs to read the stored data of: the configured one, else every UC in the
+    db. Stays offline so the db commands work without a login."""
     if c is not None and c._uc:
-        return c._uc
-    row = con.execute("SELECT uc FROM consumo "
-                      "UNION SELECT uc FROM consumo_dia "
-                      "UNION SELECT uc FROM consumo_hora").fetchone()
-    return row[0] if row else None
+        return [c._uc]
+    return [r[0] for r in con.execute("SELECT uc FROM consumo "
+                                      "UNION SELECT uc FROM consumo_dia "
+                                      "UNION SELECT uc FROM consumo_hora ORDER BY uc")]
 
 
 def _mes_ano(mes_referencia):
@@ -310,7 +307,7 @@ def _iso(ddmmyyyy):
 def sync(c, con):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
     year plus newer years), and upsert the current cycle's daily rows."""
-    ucs = [c.uc()] if c._uc else [u["numUC"] for u in c.ucs()]
+    ucs = c.all_ucs()
     inserted = updated = day_ins = day_upd = hour_days = 0
     for uc in ucs:
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
@@ -408,28 +405,30 @@ def cmd_sync(c):
 
 
 def cmd_consumo(c):
-    uc = c.uc()
-    rows = c.consumo_history(uc)
-    print(f"UC {uc} - consumo mensal\n")
-    print(f"{'mês':>8}  {'kWh':>7}  {'fatura':>12}  {'dias'}")
-    for m in rows:
-        print(f"{m['mesReferencia']:>8}  {m['consumoTotalMes']:>7.0f}  "
-              f"{m.get('valorFatura', ''):>12}  {len(m.get('consumoDia', []))}")
+    for i, uc in enumerate(c.all_ucs()):
+        rows = c.consumo_history(uc)
+        if i:
+            print()
+        print(f"UC {uc} - consumo mensal\n")
+        print(f"{'mês':>8}  {'kWh':>7}  {'fatura':>12}  {'dias'}")
+        for m in rows:
+            print(f"{m['mesReferencia']:>8}  {m['consumoTotalMes']:>7.0f}  "
+                  f"{m.get('valorFatura', ''):>12}  {len(m.get('consumoDia', []))}")
 
 
 def cmd_json(c):
-    uc = c.uc()
-    print(json.dumps({"uc": uc, "consumo": c.consumo_history(uc)}, ensure_ascii=False, indent=2))
+    out = [{"uc": uc, "consumo": c.consumo_history(uc)} for uc in c.all_ucs()]
+    print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
 def cmd_csv(c):
-    uc = c.uc()
     w = csv.writer(sys.stdout)
-    w.writerow(["mesReferencia", "consumoTotalMes_kWh", "valorFatura",
+    w.writerow(["uc", "mesReferencia", "consumoTotalMes_kWh", "valorFatura",
                 "dataInicioFaturamento", "dataFimFaturamento"])
-    for m in c.consumo_history(uc):
-        w.writerow([m["mesReferencia"], m["consumoTotalMes"], m.get("valorFatura", ""),
-                    m.get("dataInicioFaturamento", ""), m.get("dataFimFaturamento", "")])
+    for uc in c.all_ucs():
+        for m in c.consumo_history(uc):
+            w.writerow([uc, m["mesReferencia"], m["consumoTotalMes"], m.get("valorFatura", ""),
+                        m.get("dataInicioFaturamento", ""), m.get("dataFimFaturamento", "")])
 
 
 def cmd_faturas(c):
@@ -438,18 +437,21 @@ def cmd_faturas(c):
 
 def cmd_dia(c):
     con = db_connect()
-    rows = con.execute(
-        "SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
-        (_stored_uc(c, con),),
-    ).fetchall()
+    per_uc = [(uc, con.execute("SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
+                               (uc,)).fetchall()) for uc in _stored_ucs(c, con)]
     con.close()
-    if not rows:
+    per_uc = [(uc, rows) for uc, rows in per_uc if rows]
+    if not per_uc:
         print("sem dados diários ainda - rode 'sync' primeiro")
         return
-    print(f"{'data':>12}  {'kWh':>5}")
-    for data, kwh in rows:
-        print(f"{_dmy(data):>12}  {kwh:>5}")
-    print(f"\n{len(rows)} dias, {sum(k for _, k in rows):.0f} kWh no total")
+    for i, (uc, rows) in enumerate(per_uc):
+        if i:
+            print()
+        print(f"UC {uc}\n")
+        print(f"{'data':>12}  {'kWh':>5}")
+        for data, kwh in rows:
+            print(f"{_dmy(data):>12}  {kwh:>5}")
+        print(f"\n{len(rows)} dias, {sum(k for _, k in rows):.0f} kWh no total")
 
 
 def cmd_hora(c):
@@ -462,28 +464,33 @@ def cmd_hora(c):
     else:
         yd = datetime.date.today() - datetime.timedelta(days=1)
         d, m, y = yd.day, yd.month, yd.year
-    uc = c.uc()
-    rows = c.consumo_hora(uc, d, m, y)
     iso = f"{y:04d}-{m:02d}-{d:02d}"
-    print(f"UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
-    for r in rows:
-        print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
-    total = sum(r["consumo"] for r in rows)
-    print(f"\ntotal {total:.2f} kWh")
-    if total > 0:  # only store days that actually have hourly data
-        con = db_connect()
+    stored = False
+    for i, uc in enumerate(c.all_ucs()):
+        rows = c.consumo_hora(uc, d, m, y)
+        if i:
+            print()
+        print(f"UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
         for r in rows:
-            con.execute("""
-                INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
-                VALUES (?,?,?,?, datetime('now'))
-                ON CONFLICT(uc, data, hora) DO UPDATE SET
-                    consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
-            """, (uc, iso, r["hora"], r["consumo"]))
-        con.commit()
-        con.close()
-        print(f"salvo em {DB_PATH}")
-    else:
-        print("(tudo zerado - não salvo; este medidor não tem resolução horária)")
+            print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
+        total = sum(r["consumo"] for r in rows)
+        print(f"\ntotal {total:.2f} kWh")
+        if total > 0:  # only store days that actually have hourly data
+            con = db_connect()
+            for r in rows:
+                con.execute("""
+                    INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
+                    VALUES (?,?,?,?, datetime('now'))
+                    ON CONFLICT(uc, data, hora) DO UPDATE SET
+                        consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
+                """, (uc, iso, r["hora"], r["consumo"]))
+            con.commit()
+            con.close()
+            stored = True
+        else:
+            print("(tudo zerado - não salvo; este medidor não tem resolução horária)")
+    if stored:
+        print(f"\nsalvo em {DB_PATH}")
 
 
 def _brl(s):
@@ -855,6 +862,11 @@ REPORT_HTML = r"""<!doctype html>
   header { padding: 96px 0 0; }
   h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
   #sub { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
+  #uc-pick { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px;
+             color: var(--ink-3); font-size: 12.5px; }
+  #uc-pick select { font: inherit; color: var(--ink); background: var(--surface);
+                    border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; }
+  [hidden] { display: none !important; }
   header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
 
   main { padding-bottom: 128px; }
@@ -903,6 +915,7 @@ REPORT_HTML = r"""<!doctype html>
     header { padding: 0; }
     h1 { font-size: 13px; }
     #sub { font-size: 7px; margin-top: 3px; }
+    #uc-pick { display: none !important; }
     header::after { height: 2px; margin-top: 7px; }
     section { margin: 9px 0; break-inside: avoid; }
     h2 { font-size: 7px; margin-bottom: 5px; letter-spacing: .08em; }
@@ -929,7 +942,8 @@ REPORT_HTML = r"""<!doctype html>
     #sec-analise, #sec-pordia, #sec-monthly, #sec-daily, #sec-hora, #sec-disc { display: none; }
   }
 </style></head><body>
-<header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div></header>
+<header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div>
+  <label id="uc-pick" hidden>Unidade consumidora<select id="uc"></select></label></header>
 <main class="wrap">
   <section id="sec-confianca"><h2>Confiança dos dados</h2><div id="confianca"></div></section>
   <section id="sec-destaques"><h2>O que importa agora</h2><div id="destaques"></div></section>
@@ -973,27 +987,10 @@ REPORT_HTML = r"""<!doctype html>
 <script>
 const DATA = __PAYLOAD__;
 const $ = id => document.getElementById(id);
-const drop = id => { const e = $(id); if (e) e.remove(); };
+const show = (id, on) => { const e = $(id); if (e) e.hidden = !on; };
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
 const fmt = (v, d = 0) => v == null ? "-" : v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const notas = (host, arr) => (arr || []).forEach(t => $(host).appendChild(el("p", "note", t)));
-
-$("sub").textContent = "UC " + DATA.uc + " \u00b7 gerado em " + DATA.generated;
-
-const ul = el("ul");
-DATA.coverage.forEach(t => ul.appendChild(el("li", null, t)));
-$("confianca").appendChild(ul);
-
-if (DATA.highlights.length) DATA.highlights.forEach(t => $("destaques").appendChild(el("div", null, t)));
-else drop("sec-destaques");
-
-DATA.summary.forEach(c => {
-  const d = el("div", "card");
-  d.appendChild(el("div", "k", c.label));
-  d.appendChild(el("div", "v", c.value));
-  if (c.note) d.appendChild(el("div", "n", c.note));
-  $("sec-cards").appendChild(d);
-});
 
 const C = { ink: "#0f172a", ink2: "#475569", muted: "#94a3b8", faint: "#cbd5e1",
   grid: "#eef0f4", accent: "#0e7490" };
@@ -1022,94 +1019,138 @@ const base = { responsive: true, maintainAspectRatio: false,
     titleFont: { family: '"JetBrains Mono", monospace', weight: "700" },
     bodyFont: { family: '"JetBrains Mono", monospace' },
     callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
-if (DATA.billChange) {
-  $("conta-titulo").textContent = DATA.billChange.titulo;
-  $("conta-texto").textContent = DATA.billChange.texto;
-  notas("conta-notas", DATA.billChange.notas);
-  new Chart($("conta"), { type: "bar", data: { labels: DATA.billChange.labels, datasets: [{
-    label: "R$", data: DATA.billChange.valores,
-    backgroundColor: c => c.dataIndex === 2 ? C.ink : (c.dataIndex === 1 ? C.muted : ocean(c)) }] },
-    options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
-} else drop("sec-conta");
+let charts = [];
+const chart = (id, cfg) => charts.push(new Chart($(id), cfg));
 
-if (DATA.cycle) {
-  $("ciclo-titulo").textContent = DATA.cycle.titulo;
-  $("ciclo-texto").textContent = DATA.cycle.texto;
-  DATA.cycle.cards.forEach(c => {
+function render(U) {
+  charts.forEach(ch => ch.destroy());
+  charts = [];
+  ["confianca", "destaques", "sec-cards", "conta-notas", "ciclo-cards", "ciclo-notas", "analise"]
+    .forEach(id => $(id).replaceChildren());
+
+  $("sub").textContent = "UC " + U.uc + " \u00b7 gerado em " + DATA.generated;
+
+  const ul = el("ul");
+  U.coverage.forEach(t => ul.appendChild(el("li", null, t)));
+  $("confianca").appendChild(ul);
+
+  show("sec-destaques", U.highlights.length > 0);
+  U.highlights.forEach(t => $("destaques").appendChild(el("div", null, t)));
+
+  U.summary.forEach(c => {
     const d = el("div", "card");
     d.appendChild(el("div", "k", c.label));
     d.appendChild(el("div", "v", c.value));
     if (c.note) d.appendChild(el("div", "n", c.note));
-    $("ciclo-cards").appendChild(d);
+    $("sec-cards").appendChild(d);
   });
-  notas("ciclo-notas", DATA.cycle.notas);
-  const ds = [
-    { label: "Realizado (acumulado)", data: DATA.cycle.real, borderColor: C.accent, borderWidth: 2.5, pointRadius: 0, tension: .25 },
-    { label: "Projeção", data: DATA.cycle.proj, borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, tension: .25 },
-  ];
-  if (DATA.goal) ds.push({ label: "Meta", data: DATA.cycle.labels.map((_, i) => +(DATA.goal.alvo * (i + 1) / DATA.cycle.dias).toFixed(1)),
-    borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
-  new Chart($("ciclo"), { type: "line", data: { labels: DATA.cycle.labels, datasets: ds },
-    options: { ...base, spanGaps: false, scales: { y: { title: { display: true, text: "kWh acumulados" } } } } });
-} else drop("sec-ciclo");
 
-if (DATA.goal) { $("meta-titulo").textContent = DATA.goal.titulo; $("meta-texto").textContent = DATA.goal.texto; }
-else drop("sec-meta");
+  show("sec-conta", !!U.billChange);
+  if (U.billChange) {
+    $("conta-titulo").textContent = U.billChange.titulo;
+    $("conta-texto").textContent = U.billChange.texto;
+    notas("conta-notas", U.billChange.notas);
+    chart("conta", { type: "bar", data: { labels: U.billChange.labels, datasets: [{
+      label: "R$", data: U.billChange.valores,
+      backgroundColor: c => c.dataIndex === 2 ? C.ink : (c.dataIndex === 1 ? C.muted : ocean(c)) }] },
+      options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
+  }
 
-if (DATA.insights.length) DATA.insights.forEach(i => {
-  $("analise").appendChild(el("h3", null, i.titulo));
-  $("analise").appendChild(el("p", null, i.texto));
-}); else drop("sec-analise");
+  show("sec-ciclo", !!U.cycle);
+  if (U.cycle) {
+    $("ciclo-titulo").textContent = U.cycle.titulo;
+    $("ciclo-texto").textContent = U.cycle.texto;
+    U.cycle.cards.forEach(c => {
+      const d = el("div", "card");
+      d.appendChild(el("div", "k", c.label));
+      d.appendChild(el("div", "v", c.value));
+      if (c.note) d.appendChild(el("div", "n", c.note));
+      $("ciclo-cards").appendChild(d);
+    });
+    notas("ciclo-notas", U.cycle.notas);
+    const ds = [
+      { label: "Realizado (acumulado)", data: U.cycle.real, borderColor: C.accent, borderWidth: 2.5, pointRadius: 0, tension: .25 },
+      { label: "Projeção", data: U.cycle.proj, borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, tension: .25 },
+    ];
+    if (U.goal) ds.push({ label: "Meta", data: U.cycle.labels.map((_, i) => +(U.goal.alvo * (i + 1) / U.cycle.dias).toFixed(1)),
+      borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
+    chart("ciclo", { type: "line", data: { labels: U.cycle.labels, datasets: ds },
+      options: { ...base, spanGaps: false, scales: { y: { title: { display: true, text: "kWh acumulados" } } } } });
+  }
 
-if (DATA.monthly.some(m => m.kwhDia != null)) {
-  new Chart($("pordia"), { data: { labels: DATA.monthly.map(m => m.curto), datasets: [
-    { type: "bar", label: "kWh/dia", data: DATA.monthly.map(m => m.kwhDia), backgroundColor: ocean, yAxisID: "y" },
-    { type: "line", label: "R$/kWh", data: DATA.monthly.map(m => m.preco), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
-    options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh/dia" } },
-    y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$/kWh" } } } } });
-} else drop("sec-pordia");
+  show("sec-meta", !!U.goal);
+  if (U.goal) { $("meta-titulo").textContent = U.goal.titulo; $("meta-texto").textContent = U.goal.texto; }
 
-new Chart($("monthly"), { data: { labels: DATA.monthly.map(m => m.curto), datasets: [
-  { type: "bar", label: "kWh", data: DATA.monthly.map(m => m.kwh), backgroundColor: ocean, yAxisID: "y" },
-  { type: "line", label: "R$", data: DATA.monthly.map(m => m.cost), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
-  options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
-  y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
+  show("sec-analise", U.insights.length > 0);
+  U.insights.forEach(i => {
+    $("analise").appendChild(el("h3", null, i.titulo));
+    $("analise").appendChild(el("p", null, i.texto));
+  });
 
-if (DATA.daily.length) {
-  const dstats = DATA.dailyStats;
-  const dds = [{ type: "bar", label: "kWh/dia", data: DATA.daily.map(d => d.kwh),
-    backgroundColor: c => { const d = DATA.daily[c.dataIndex];
-      return dstats && d && d.kwh > dstats.limite ? C.ink : ocean(c); } }];
-  if (dstats) dds.push(
-    { type: "line", label: "mediana", data: DATA.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
-    { type: "line", label: "limite de dia atípico", data: DATA.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
-  new Chart($("daily"), { data: { labels: DATA.daily.map(d => d.label), datasets: dds }, options: base });
-} else drop("sec-daily");
+  show("sec-pordia", U.monthly.some(m => m.kwhDia != null));
+  if (U.monthly.some(m => m.kwhDia != null)) {
+    chart("pordia", { data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { type: "bar", label: "kWh/dia", data: U.monthly.map(m => m.kwhDia), backgroundColor: ocean, yAxisID: "y" },
+      { type: "line", label: "R$/kWh", data: U.monthly.map(m => m.preco), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
+      options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh/dia" } },
+      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$/kWh" } } } } });
+  }
 
-if (DATA.hourlyProfile.some(v => v > 0)) {
-  new Chart($("hprofile"), { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
-    datasets: [{ label: "média kWh por hora do dia", data: DATA.hourlyProfile, backgroundColor: ocean }] }, options: base });
-  new Chart($("hseries"), { type: "line", data: { labels: DATA.hourlySeries.map(p => p.t),
-    datasets: [{ label: "kWh", data: DATA.hourlySeries.map(p => p.kwh), borderColor: C.accent, pointRadius: 0, borderWidth: 1.25 }] },
-    options: { ...base, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
-} else { drop("sec-hora"); }
+  show("sec-monthly", U.monthly.length > 0);
+  if (U.monthly.length) {
+    chart("monthly", { data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { type: "bar", label: "kWh", data: U.monthly.map(m => m.kwh), backgroundColor: ocean, yAxisID: "y" },
+      { type: "line", label: "R$", data: U.monthly.map(m => m.cost), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
+      options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
+      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
+  }
 
-if (DATA.discrepancy.length) {
-  new Chart($("disc"), { type: "bar", data: { labels: DATA.discrepancy.map(d => d.label), datasets: [
-    { label: "diário (faturado)", data: DATA.discrepancy.map(d => d.daily), backgroundColor: ocean },
-    { label: "soma do horário", data: DATA.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base });
-} else { drop("sec-disc"); }
+  show("sec-daily", U.daily.length > 0);
+  if (U.daily.length) {
+    const dstats = U.dailyStats;
+    const dds = [{ type: "bar", label: "kWh/dia", data: U.daily.map(d => d.kwh),
+      backgroundColor: c => { const d = U.daily[c.dataIndex];
+        return dstats && d && d.kwh > dstats.limite ? C.ink : ocean(c); } }];
+    if (dstats) dds.push(
+      { type: "line", label: "mediana", data: U.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
+      { type: "line", label: "limite de dia atípico", data: U.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
+    chart("daily", { data: { labels: U.daily.map(d => d.label), datasets: dds }, options: base });
+  }
+
+  show("sec-hora", U.hourlyProfile.some(v => v > 0));
+  if (U.hourlyProfile.some(v => v > 0)) {
+    chart("hprofile", { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
+      datasets: [{ label: "média kWh por hora do dia", data: U.hourlyProfile, backgroundColor: ocean }] }, options: base });
+    chart("hseries", { type: "line", data: { labels: U.hourlySeries.map(p => p.t),
+      datasets: [{ label: "kWh", data: U.hourlySeries.map(p => p.kwh), borderColor: C.accent, pointRadius: 0, borderWidth: 1.25 }] },
+      options: { ...base, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
+  }
+
+  show("sec-disc", U.discrepancy.length > 0);
+  if (U.discrepancy.length) {
+    chart("disc", { type: "bar", data: { labels: U.discrepancy.map(d => d.label), datasets: [
+      { label: "diário (faturado)", data: U.discrepancy.map(d => d.daily), backgroundColor: ocean },
+      { label: "soma do horário", data: U.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base });
+  }
+}
+
+const pick = $("uc");
+DATA.ucs.forEach(u => pick.appendChild(new Option(u.uc, u.uc)));
+$("uc-pick").hidden = DATA.ucs.length < 2;
+const byUc = uc => DATA.ucs.find(u => u.uc === uc);
+const fromHash = () => byUc(new URLSearchParams(location.hash.slice(1)).get("uc"));
+const select = U => { pick.value = U.uc; render(U); };
+pick.addEventListener("change", () => { location.hash = "uc=" + pick.value; });
+window.addEventListener("hashchange", () => select(fromHash() || DATA.ucs[0]));
+select(fromHash() || DATA.ucs[0]);
 </script></body></html>"""
 
 
 def cmd_report(c):
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "copel-report.html")
     con = db_connect()
-    uc = _stored_uc(c, con)
-    if not uc:
-        con.close()
-        print("sem dados ainda - rode 'sync' primeiro")
-        return
+def _report_uc(con, uc):
+    """Charts, insights and summary cards for one UC."""
     monthly = []
     for lbl, ano, mes, kwh, val, ini, fim in con.execute(
             "SELECT mes_referencia, ano, mes, consumo_kwh, valor_fatura, data_inicio, data_fim "
@@ -1131,7 +1172,6 @@ def cmd_report(c):
     hsum = {r[0]: round(r[1], 2) for r in
             con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora "
                         "WHERE uc = ? GROUP BY data", (uc,))}
-    con.close()
 
     prof, cnt = [0.0] * 24, [0] * 24
     for _, hora, k in hourly_rows:
@@ -1174,21 +1214,38 @@ def cmd_report(c):
         summary.append({"label": "Ciclo atual", "value": f"{_n(ciclo['projecao'])} kWh",
                         "note": "projeção"})
 
-    payload = {
+    return {
         "uc": uc,
-        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
         "monthly": monthly, "daily": daily, "dailyStats": dstats,
         "hourlyProfile": hourly_profile, "hourlySeries": hourly_series, "discrepancy": disc,
         "billChange": conta, "cycle": ciclo, "goal": meta,
         "insights": [{"titulo": i["titulo"], "texto": i["texto"]} for i in insights],
         "highlights": highlights, "summary": summary,
         "coverage": _cobertura(daily, hsum, disc),
+        "hourlyDays": len(hsum),
+    }
+
+
+def cmd_report(c):
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "copel-report.html")
+    con = db_connect()
+    ucs = [_report_uc(con, uc) for uc in _stored_ucs(c, con)]
+    con.close()
+    ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
+    if not ucs:
+        print("sem dados ainda - rode 'sync' primeiro")
+        return
+    payload = {
+        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "ucs": ucs,
     }
     html = REPORT_HTML.replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False))
     with open(out, "w") as f:
         f.write(html)
-    print(f"gerado {out} ({len(monthly)} ciclos, {len(daily)} dias, "
-          f"{len(hsum)} dias com dados horários)")
+    print(f"gerado {out}")
+    for u in ucs:
+        print(f"  UC {u['uc']}: {len(u['monthly'])} ciclos, {len(u['daily'])} dias, "
+              f"{u['hourlyDays']} dias com dados horários")
 
 
 if __name__ == "__main__":

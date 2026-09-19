@@ -25,6 +25,12 @@ HTTPS client authenticates and reads data fine.
 
 - Python 3.9+ (standard library only — no dependencies).
 
+Tests are standard-library `unittest` and need no account or network:
+
+```sh
+python3 -m unittest discover
+```
+
 ## Setup
 
 1. Create your `.env` and fill in your Copel login:
@@ -57,8 +63,8 @@ python3 copel.py report [file]   # single-file HTML report (pt-BR) with analysis
 python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
-python3 copel.py json            # monthly history as JSON (for dashboards)
-python3 copel.py csv > out.csv   # monthly history as CSV
+python3 copel.py json            # monthly history as JSON, one entry per UC
+python3 copel.py csv > out.csv   # monthly history as CSV, with a leading uc column
 python3 copel.py faturas         # invoices
 ```
 
@@ -87,6 +93,15 @@ Printing the report (or saving it as PDF) gives a condensed **one-page A4**
 summary: data confidence, the headlines, the key figures, why the bill changed,
 the current cycle and the goal. The historical and exploratory charts are for
 reading on screen and are left out of the print view.
+
+### Multiple consumer units (UCs)
+
+With no `UC` in `.env`, every command covers every UC on the account: `sync`
+stores each one (rows are keyed by `uc`), `consumo`, `dia` and `hora` print one
+block per UC, `csv` has a leading `uc` column, and `json` is a list of
+`{"uc", "consumo"}` objects. The report embeds all UCs and shows a selector to
+switch between them (the choice is kept in the URL, e.g. `copel-report.html#uc=123456`).
+Set `UC=` in `.env` to restrict everything to a single unit.
 
 Query the database directly for dashboards:
 
