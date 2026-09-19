@@ -15,6 +15,7 @@ Configuration lives entirely in .env (gitignored):
 
 Usage:
   python3 copel.py sync           incremental update of copel.sqlite (default)
+  python3 copel.py report [file]  self-contained HTML report with charts
   python3 copel.py dia            daily kWh stored in the db (table)
   python3 copel.py hora [D/M/Y]   hourly kWh for a day (default: yesterday)
   python3 copel.py consumo        monthly consumption history from the API (table)
@@ -459,8 +460,176 @@ def cmd_hora(c):
         print("(all zeros - not stored; this meter has no hourly resolution)")
 
 
+def _brl(s):
+    """'R$ 1.204,58' -> 1204.58"""
+    if not s:
+        return None
+    x = s.replace("R$", "").strip().replace(".", "").replace(",", ".")
+    try:
+        return round(float(x), 2)
+    except ValueError:
+        return None
+
+
+REPORT_HTML = r"""<!doctype html>
+<html lang="pt-br"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copel - consumption report</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0b0f14; color: #e5e7eb; }
+  header { padding: 24px; border-bottom: 1px solid #1f2937; }
+  h1 { margin: 0; font-size: 20px; }
+  #sub { color: #9ca3af; font-size: 13px; margin-top: 4px; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px; }
+  section { margin: 28px 0; }
+  h2 { font-size: 16px; border-left: 3px solid #3b82f6; padding-left: 8px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .card { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 14px; }
+  .card .k { color: #9ca3af; font-size: 12px; }
+  .card .v { font-size: 20px; font-weight: 600; margin-top: 4px; }
+  .chart { position: relative; height: 340px; background: #111827; border: 1px solid #1f2937;
+           border-radius: 10px; padding: 10px; }
+  ul#insights { padding-left: 18px; } ul#insights li { margin: 6px 0; }
+  .note { color: #9ca3af; font-size: 13px; }
+</style></head><body>
+<header><h1>Copel &mdash; energy consumption</h1><div id="sub"></div></header>
+<main>
+  <section id="cards" class="cards"></section>
+  <section><h2>Insights</h2><ul id="insights"></ul></section>
+  <section><h2>Monthly usage &amp; cost</h2><div class="chart"><canvas id="monthly"></canvas></div></section>
+  <section><h2>Daily usage (current cycle)</h2><div class="chart"><canvas id="daily"></canvas></div></section>
+  <section id="hourly-section"><h2>Hourly usage</h2>
+    <div class="chart"><canvas id="hprofile"></canvas></div>
+    <div class="chart" style="margin-top:12px"><canvas id="hseries"></canvas></div></section>
+  <section id="disc-section"><h2>Daily vs hourly (discrepancy)</h2>
+    <p class="note">Billed daily total vs the sum of the hourly feed for the same day.</p>
+    <div class="chart"><canvas id="disc"></canvas></div></section>
+</main>
+<script>
+const DATA = __PAYLOAD__;
+const $ = id => document.getElementById(id);
+const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+$("sub").textContent = "UC " + DATA.uc + " \u00b7 generated " + DATA.generated;
+DATA.summary.forEach(c => { const d = el("div", "card"); d.appendChild(el("div", "k", c.label)); d.appendChild(el("div", "v", c.value)); $("cards").appendChild(d); });
+DATA.insights.forEach(t => $("insights").appendChild(el("li", null, t)));
+const base = { responsive: true, maintainAspectRatio: false };
+new Chart($("monthly"), { data: { labels: DATA.monthly.map(m => m.label), datasets: [
+  { type: "bar", label: "kWh", data: DATA.monthly.map(m => m.kwh), backgroundColor: "#3b82f6", yAxisID: "y" },
+  { type: "line", label: "R$", data: DATA.monthly.map(m => m.cost), borderColor: "#ef4444", yAxisID: "y1" } ] },
+  options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
+  y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
+new Chart($("daily"), { type: "bar", data: { labels: DATA.daily.map(d => d.data),
+  datasets: [{ label: "kWh/day", data: DATA.daily.map(d => d.kwh), backgroundColor: "#10b981" }] }, options: base });
+if (DATA.hourlyProfile.some(v => v > 0)) {
+  new Chart($("hprofile"), { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
+    datasets: [{ label: "avg kWh by hour of day", data: DATA.hourlyProfile, backgroundColor: "#8b5cf6" }] }, options: base });
+  new Chart($("hseries"), { type: "line", data: { labels: DATA.hourlySeries.map(p => p.t),
+    datasets: [{ label: "kWh", data: DATA.hourlySeries.map(p => p.kwh), borderColor: "#8b5cf6", pointRadius: 0, borderWidth: 1 }] },
+    options: { ...base, scales: { x: { ticks: { maxTicksLimit: 12 } } } } });
+} else { $("hourly-section").appendChild(el("p", "note", "No hourly data stored yet - run sync a few times.")); }
+if (DATA.discrepancy.length) {
+  new Chart($("disc"), { type: "bar", data: { labels: DATA.discrepancy.map(d => d.data), datasets: [
+    { label: "daily (billed)", data: DATA.discrepancy.map(d => d.daily), backgroundColor: "#10b981" },
+    { label: "hourly sum", data: DATA.discrepancy.map(d => d.hourly), backgroundColor: "#8b5cf6" } ] }, options: base });
+} else { $("disc-section").appendChild(el("p", "note", "No overlapping daily+hourly days yet.")); }
+</script></body></html>"""
+
+
+def cmd_report(c):
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "copel-report.html")
+    con = db_connect()
+    uc_row = con.execute("SELECT uc FROM consumo LIMIT 1").fetchone()
+    if not uc_row:
+        con.close()
+        print("no data yet - run 'sync' first")
+        return
+    uc = uc_row[0]
+    monthly = [{"label": r[0], "ano": r[1], "mes": r[2], "kwh": r[3], "cost": _brl(r[4])}
+               for r in con.execute("SELECT mes_referencia, ano, mes, consumo_kwh, valor_fatura "
+                                     "FROM consumo ORDER BY ano, mes")]
+    daily = [{"data": r[0], "kwh": r[1]} for r in
+             con.execute("SELECT data, consumo_kwh FROM consumo_dia ORDER BY data")]
+    hourly_rows = con.execute("SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data, hora").fetchall()
+    hsum = {r[0]: round(r[1], 2) for r in
+            con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora GROUP BY data")}
+    con.close()
+
+    prof, cnt = [0.0] * 24, [0] * 24
+    for _, hora, k in hourly_rows:
+        h = int(hora[:2])
+        prof[h] += k or 0
+        cnt[h] += 1
+    hourly_profile = [round(prof[i] / cnt[i], 3) if cnt[i] else 0 for i in range(24)]
+    hourly_series = [{"t": f"{d} {hora[:5]}", "kwh": k} for d, hora, k in hourly_rows]
+    disc = [{"data": d["data"], "daily": d["kwh"], "hourly": hsum[d["data"]]}
+            for d in daily if d["data"] in hsum]
+
+    insights = []
+    if monthly:
+        peak = max(monthly, key=lambda m: m["kwh"] or 0)
+        insights.append(f"Highest monthly use: {peak['label']} at {peak['kwh']:.0f} kWh.")
+        withcost = [m for m in monthly if m["cost"]]
+        if withcost:
+            exp = max(withcost, key=lambda m: m["cost"])
+            insights.append(f"Most expensive invoice: {exp['label']} at R$ {exp['cost']:.2f}.")
+            tk = sum(m["kwh"] for m in withcost)
+            tc = sum(m["cost"] for m in withcost)
+            if tk:
+                insights.append(f"Average cost: R$ {tc / tk:.3f}/kWh across {len(withcost)} months.")
+        bymo = {}
+        for m in monthly:
+            bymo.setdefault(m["mes"], {})[m["ano"]] = m["kwh"]
+        yrs = sorted({m["ano"] for m in monthly})
+        if len(yrs) >= 2:
+            a, b = yrs[-2], yrs[-1]
+            pairs = [(bymo[k][a], bymo[k][b]) for k in bymo if a in bymo[k] and b in bymo[k]]
+            pa = sum(x for x, _ in pairs)
+            if pa:
+                insights.append(f"{b} vs {a} (same {len(pairs)} months): "
+                                f"{(sum(y for _, y in pairs) - pa) / pa * 100:+.1f}% consumption.")
+    if daily:
+        pd = max(daily, key=lambda d: d["kwh"] or 0)
+        insights.append(f"Peak day: {pd['data']} at {pd['kwh']:.0f} kWh.")
+    if hourly_rows:
+        ph = max(hourly_rows, key=lambda r: r[2] or 0)
+        insights.append(f"Peak hour: {ph[0]} {ph[1][:5]} at {ph[2]:.2f} kWh.")
+    if disc:
+        ratios = [d["hourly"] / d["daily"] for d in disc if d["daily"]]
+        if ratios:
+            insights.append(f"On {len(disc)} overlapping days, the hourly feed sums to only "
+                            f"~{sum(ratios) / len(ratios) * 100:.0f}% of the billed daily totals "
+                            f"- treat hourly as relative shape, not billed kWh.")
+
+    summary = []
+    if monthly:
+        summary.append({"label": "Period", "value": f"{monthly[0]['label']} - {monthly[-1]['label']}"})
+        summary.append({"label": "Avg / month", "value": f"{sum(m['kwh'] for m in monthly) / len(monthly):.0f} kWh"})
+        last = monthly[-1]
+        summary.append({"label": "Last month",
+                        "value": f"{last['kwh']:.0f} kWh" + (f" \u00b7 R$ {last['cost']:.2f}" if last["cost"] else "")})
+    if daily:
+        summary.append({"label": "Daily days", "value": str(len(daily))})
+    if hsum:
+        summary.append({"label": "Hourly days", "value": str(len(hsum))})
+
+    payload = {
+        "uc": uc,
+        "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "monthly": monthly, "daily": daily, "hourlyProfile": hourly_profile,
+        "hourlySeries": hourly_series, "discrepancy": disc,
+        "insights": insights, "summary": summary,
+    }
+    html = REPORT_HTML.replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False))
+    with open(out, "w") as f:
+        f.write(html)
+    print(f"wrote {out} ({len(monthly)} months, {len(daily)} days, {len(hsum)} hourly days)")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
     c = Copel()
-    {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "consumo": cmd_consumo,
-     "json": cmd_json, "csv": cmd_csv, "faturas": cmd_faturas}.get(cmd, cmd_sync)(c)
+    {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "report": cmd_report,
+     "consumo": cmd_consumo, "json": cmd_json, "csv": cmd_csv,
+     "faturas": cmd_faturas}.get(cmd, cmd_sync)(c)

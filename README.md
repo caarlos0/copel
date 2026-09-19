@@ -52,6 +52,7 @@ HTTPS client authenticates and reads data fine.
 
 ```sh
 python3 copel.py sync            # default: update copel.sqlite (monthly + daily + hourly)
+python3 copel.py report [file]   # self-contained HTML report with charts
 python3 copel.py dia             # print stored daily kWh
 python3 copel.py hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 python3 copel.py consumo         # monthly history from the API (table)
@@ -59,6 +60,10 @@ python3 copel.py json            # monthly history as JSON (for dashboards)
 python3 copel.py csv > out.csv   # monthly history as CSV
 python3 copel.py faturas         # invoices
 ```
+
+`report` reads `copel.sqlite` and writes `copel-report.html` (Chart.js via CDN):
+monthly usage & cost, daily usage, hourly profile and series, a daily-vs-hourly
+discrepancy chart, and computed insights (peaks, average cost, year-over-year).
 
 Query the database directly for dashboards:
 
