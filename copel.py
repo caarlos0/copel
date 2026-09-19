@@ -828,35 +828,70 @@ REPORT_HTML = r"""<!doctype html>
 <html lang="pt-br"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Copel - consumo de energia</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 <style>
-  :root { color-scheme: dark; }
-  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0b0f14; color: #e5e7eb; }
-  header { padding: 24px; border-bottom: 1px solid #1f2937; }
-  h1 { margin: 0; font-size: 20px; }
-  #sub { color: #9ca3af; font-size: 13px; margin-top: 4px; }
-  main { max-width: 1000px; margin: 0 auto; padding: 24px; }
-  section { margin: 28px 0; }
-  h2 { font-size: 16px; border-left: 3px solid #3b82f6; padding-left: 8px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
-  .card { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 14px; }
-  .card .k { color: #9ca3af; font-size: 12px; }
-  .card .v { font-size: 20px; font-weight: 600; margin-top: 4px; }
-  .card .n { color: #6b7280; font-size: 11px; margin-top: 4px; }
-  .chart { position: relative; height: 340px; background: #111827; border: 1px solid #1f2937;
-           border-radius: 10px; padding: 10px; }
-  .chart + .chart { margin-top: 12px; }
-  .note { color: #9ca3af; font-size: 13px; }
-  p { margin: 10px 0; }
-  #confianca { background: #111827; border: 1px solid #1f2937; border-left: 3px solid #f59e0b;
-               border-radius: 10px; padding: 12px 16px; }
-  #confianca ul { margin: 6px 0 0; padding-left: 18px; color: #9ca3af; font-size: 13px; }
-  #destaques { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-  #destaques div { background: #111827; border: 1px solid #1f2937; border-left: 3px solid #10b981;
-                   border-radius: 10px; padding: 14px; font-size: 14px; }
+  :root {
+    color-scheme: light;
+    --bg: #fbfbfc;
+    --surface: #ffffff;
+    --border: #e6e8ec;
+    --ink: #0f172a;      /* 17.4:1 on white */
+    --ink-2: #475569;    /* 8.6:1 */
+    --ink-3: #64748b;    /* 5.6:1, smallest text */
+    --accent: #0e7490;   /* 5.0:1 */
+    --ocean: linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%);
+    --radius: 16px;
+    --shadow-1: 0 1px 2px rgba(15,23,42,.05), 0 2px 6px rgba(15,23,42,.04);
+    --shadow-2: 0 1px 2px rgba(15,23,42,.05), 0 6px 16px rgba(15,23,42,.06),
+                0 16px 40px rgba(15,23,42,.05);
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { font: 400 14px/1.75 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
+
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 96px 0 0; }
+  h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  #sub { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
+  header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
+
+  main { padding-bottom: 128px; }
+  section { margin: 72px 0; }
+  h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+       color: var(--ink-3); margin: 0 0 24px; }
+  h3 { font-size: 14px; font-weight: 700; margin: 40px 0 6px; letter-spacing: -.01em; }
+  p { margin: 0 0 16px; color: var(--ink-2); }
+  .note { color: var(--ink-3); font-size: 12.5px; line-height: 1.7; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 24px; box-shadow: var(--shadow-1); }
+  .card .k { color: var(--ink-3); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .card .v { font-size: 22px; font-weight: 700; margin-top: 12px; letter-spacing: -.02em;
+             color: var(--accent); }
+  .card .n { color: var(--ink-3); font-size: 11.5px; line-height: 1.6; margin-top: 10px; }
+
+  .chart { position: relative; height: 320px; background: var(--surface);
+           border: 1px solid var(--border); border-radius: var(--radius); padding: 20px;
+           box-shadow: var(--shadow-1); }
+  .chart + .chart { margin-top: 20px; }
+
+  #confianca { background: var(--surface); border: 1px solid var(--border);
+               border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-1); }
+  #confianca ul { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 12.5px; }
+  #confianca li { margin: 10px 0; }
+  #confianca li::marker { color: var(--accent); }
+
+  #destaques { display: grid; gap: 20px; }
+  #destaques div { background: var(--surface); border: 1px solid var(--border);
+                   border-radius: var(--radius); padding: 24px 28px; box-shadow: var(--shadow-2); }
+
+  @media (max-width: 640px) { header { padding-top: 64px; } section { margin: 56px 0; } }
 </style></head><body>
-<header><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div></header>
-<main>
+<header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div></header>
+<main class="wrap">
   <section id="sec-confianca"><h2>Confiança dos dados</h2><div id="confianca"></div></section>
   <section id="sec-destaques"><h2>O que importa agora</h2><div id="destaques"></div></section>
   <section id="sec-cards" class="cards"></section>
@@ -921,16 +956,40 @@ DATA.summary.forEach(c => {
   $("sec-cards").appendChild(d);
 });
 
-const base = { responsive: true, maintainAspectRatio: false,
-  plugins: { tooltip: { callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
+const C = { ink: "#0f172a", ink2: "#475569", muted: "#94a3b8", faint: "#cbd5e1",
+  grid: "#eef0f4", accent: "#0e7490" };
+/* cool ocean gradient, deep blue into teal - the one accent, used for data only */
+const ocean = c => {
+  const a = c.chart.chartArea;
+  if (!a) return C.accent;
+  const g = c.chart.ctx.createLinearGradient(a.left, a.top, a.right, a.bottom);
+  g.addColorStop(0, "#1e3a8a");
+  g.addColorStop(1, "#0d9488");
+  return g;
+};
+Chart.defaults.color = C.ink2;
+Chart.defaults.font.family = '"JetBrains Mono", monospace';
+Chart.defaults.font.size = 11;
+Chart.defaults.borderColor = C.grid;
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.boxHeight = 10;
+Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
+                              border: { color: C.grid } });
+Chart.defaults.set("scales.category", { grid: { display: false } });
 
+const base = { responsive: true, maintainAspectRatio: false,
+  plugins: { tooltip: {
+    backgroundColor: C.ink, padding: 12, cornerRadius: 8, displayColors: false,
+    titleFont: { family: '"JetBrains Mono", monospace', weight: "700" },
+    bodyFont: { family: '"JetBrains Mono", monospace' },
+    callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
 if (DATA.billChange) {
   $("conta-titulo").textContent = DATA.billChange.titulo;
   $("conta-texto").textContent = DATA.billChange.texto;
   notas("conta-notas", DATA.billChange.notas);
   new Chart($("conta"), { type: "bar", data: { labels: DATA.billChange.labels, datasets: [{
     label: "R$", data: DATA.billChange.valores,
-    backgroundColor: DATA.billChange.valores.map((v, i) => i === 2 ? "#3b82f6" : (v > 0 ? "#ef4444" : "#10b981")) }] },
+    backgroundColor: c => c.dataIndex === 2 ? C.ink : (c.dataIndex === 1 ? C.muted : ocean(c)) }] },
     options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
 } else drop("sec-conta");
 
@@ -946,11 +1005,11 @@ if (DATA.cycle) {
   });
   notas("ciclo-notas", DATA.cycle.notas);
   const ds = [
-    { label: "Realizado (acumulado)", data: DATA.cycle.real, borderColor: "#10b981", pointRadius: 0, tension: .2 },
-    { label: "Projeção", data: DATA.cycle.proj, borderColor: "#8b5cf6", borderDash: [6, 4], pointRadius: 0, tension: .2 },
+    { label: "Realizado (acumulado)", data: DATA.cycle.real, borderColor: C.accent, borderWidth: 2.5, pointRadius: 0, tension: .25 },
+    { label: "Projeção", data: DATA.cycle.proj, borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, tension: .25 },
   ];
   if (DATA.goal) ds.push({ label: "Meta", data: DATA.cycle.labels.map((_, i) => +(DATA.goal.alvo * (i + 1) / DATA.cycle.dias).toFixed(1)),
-    borderColor: "#6b7280", borderDash: [2, 4], pointRadius: 0 });
+    borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
   new Chart($("ciclo"), { type: "line", data: { labels: DATA.cycle.labels, datasets: ds },
     options: { ...base, spanGaps: false, scales: { y: { title: { display: true, text: "kWh acumulados" } } } } });
 } else drop("sec-ciclo");
@@ -959,46 +1018,47 @@ if (DATA.goal) { $("meta-titulo").textContent = DATA.goal.titulo; $("meta-texto"
 else drop("sec-meta");
 
 if (DATA.insights.length) DATA.insights.forEach(i => {
-  $("analise").appendChild(el("h3", null, i.titulo)).style.cssText = "font-size:14px;margin:16px 0 4px";
+  $("analise").appendChild(el("h3", null, i.titulo));
   $("analise").appendChild(el("p", null, i.texto));
 }); else drop("sec-analise");
 
 if (DATA.monthly.some(m => m.kwhDia != null)) {
   new Chart($("pordia"), { data: { labels: DATA.monthly.map(m => m.curto), datasets: [
-    { type: "bar", label: "kWh/dia", data: DATA.monthly.map(m => m.kwhDia), backgroundColor: "#3b82f6", yAxisID: "y" },
-    { type: "line", label: "R$/kWh", data: DATA.monthly.map(m => m.preco), borderColor: "#f59e0b", yAxisID: "y1", tension: .2 } ] },
+    { type: "bar", label: "kWh/dia", data: DATA.monthly.map(m => m.kwhDia), backgroundColor: ocean, yAxisID: "y" },
+    { type: "line", label: "R$/kWh", data: DATA.monthly.map(m => m.preco), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
     options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh/dia" } },
     y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$/kWh" } } } } });
 } else drop("sec-pordia");
 
 new Chart($("monthly"), { data: { labels: DATA.monthly.map(m => m.curto), datasets: [
-  { type: "bar", label: "kWh", data: DATA.monthly.map(m => m.kwh), backgroundColor: "#3b82f6", yAxisID: "y" },
-  { type: "line", label: "R$", data: DATA.monthly.map(m => m.cost), borderColor: "#ef4444", yAxisID: "y1", tension: .2 } ] },
+  { type: "bar", label: "kWh", data: DATA.monthly.map(m => m.kwh), backgroundColor: ocean, yAxisID: "y" },
+  { type: "line", label: "R$", data: DATA.monthly.map(m => m.cost), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
   options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
   y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
 
 if (DATA.daily.length) {
   const dstats = DATA.dailyStats;
   const dds = [{ type: "bar", label: "kWh/dia", data: DATA.daily.map(d => d.kwh),
-    backgroundColor: DATA.daily.map(d => dstats && d.kwh > dstats.limite ? "#ef4444" : "#10b981") }];
+    backgroundColor: c => { const d = DATA.daily[c.dataIndex];
+      return dstats && d && d.kwh > dstats.limite ? C.ink : ocean(c); } }];
   if (dstats) dds.push(
-    { type: "line", label: "mediana", data: DATA.daily.map(() => dstats.mediana), borderColor: "#9ca3af", borderDash: [4, 4], pointRadius: 0 },
-    { type: "line", label: "limite de dia atípico", data: DATA.daily.map(() => dstats.limite), borderColor: "#ef4444", borderDash: [2, 4], pointRadius: 0 });
+    { type: "line", label: "mediana", data: DATA.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
+    { type: "line", label: "limite de dia atípico", data: DATA.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
   new Chart($("daily"), { data: { labels: DATA.daily.map(d => d.label), datasets: dds }, options: base });
 } else drop("sec-daily");
 
 if (DATA.hourlyProfile.some(v => v > 0)) {
   new Chart($("hprofile"), { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
-    datasets: [{ label: "média kWh por hora do dia", data: DATA.hourlyProfile, backgroundColor: "#8b5cf6" }] }, options: base });
+    datasets: [{ label: "média kWh por hora do dia", data: DATA.hourlyProfile, backgroundColor: ocean }] }, options: base });
   new Chart($("hseries"), { type: "line", data: { labels: DATA.hourlySeries.map(p => p.t),
-    datasets: [{ label: "kWh", data: DATA.hourlySeries.map(p => p.kwh), borderColor: "#8b5cf6", pointRadius: 0, borderWidth: 1 }] },
-    options: { ...base, scales: { x: { ticks: { maxTicksLimit: 12 } } } } });
+    datasets: [{ label: "kWh", data: DATA.hourlySeries.map(p => p.kwh), borderColor: C.accent, pointRadius: 0, borderWidth: 1.25 }] },
+    options: { ...base, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
 } else { drop("sec-hora"); }
 
 if (DATA.discrepancy.length) {
   new Chart($("disc"), { type: "bar", data: { labels: DATA.discrepancy.map(d => d.label), datasets: [
-    { label: "diário (faturado)", data: DATA.discrepancy.map(d => d.daily), backgroundColor: "#10b981" },
-    { label: "soma do horário", data: DATA.discrepancy.map(d => d.hourly), backgroundColor: "#8b5cf6" } ] }, options: base });
+    { label: "diário (faturado)", data: DATA.discrepancy.map(d => d.daily), backgroundColor: ocean },
+    { label: "soma do horário", data: DATA.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base });
 } else { drop("sec-disc"); }
 </script></body></html>"""
 
