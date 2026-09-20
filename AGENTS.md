@@ -110,25 +110,8 @@ until the first merge (use `Chart.defaults.set(...)`).
 
 ### Printing
 
-Printing must produce **exactly one A4 page**. The `@media print` block shrinks
-type and spacing, drops shadows, reflows the card grids, and hides the
-historical and exploratory charts — they are for reading on screen.
-
-Chart.js sizes its canvases for the screen and **cannot repaint them before the
-print snapshot**: `beforeprint` fires before print CSS applies, and even from
-the `matchMedia("print")` change event an explicit `resize()` leaves the bitmap
-at its screen size. So print CSS scales the existing bitmaps down instead
-(fixed `height`, `width: auto`, which keeps their aspect ratio). Don't replace
-this with a JS resize hook.
-
-Check the page count after any change to the report, on real and sparse data:
-
-```sh
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
-  --disable-gpu --no-pdf-header-footer --print-to-pdf=/tmp/r.pdf \
-  --virtual-time-budget=9000 "file://$PWD/copel-report.html"
-qpdf --show-npages /tmp/r.pdf     # must be 1
-```
+There is deliberately **no print stylesheet**. The report is a screen document;
+don't add `@media print` back.
 
 ## TL;DR of the working flow
 

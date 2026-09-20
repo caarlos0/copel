@@ -108,11 +108,6 @@ internet access. It is an analysis, not just charts:
 Monthly comparisons are normalized to **kWh/day** using the billing dates, so
 longer cycles don't look like worse habits. Sections with no data are omitted.
 
-Printing the report (or saving it as PDF) gives a condensed **one-page A4**
-summary: data confidence, the headlines, the key figures, why the bill changed,
-the current cycle and the goal. The historical and exploratory charts are for
-reading on screen and are left out of the print view.
-
 ### Multiple consumer units (UCs)
 
 With no `UC` in `.env`, every command covers every UC on the account: `sync`
