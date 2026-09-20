@@ -88,17 +88,35 @@ Tokens live in `:root` in `src/copel/report.html`; use them, don't hardcode:
 - `--radius: 16px`, two stacked elevation shadows (`--shadow-1`, `--shadow-2`),
   `--mono` (JetBrains Mono) for everything
 
-Layout is a **single centred column, max 720px** (`.wrap`), with sections
-separated by large vertical rhythm rather than rules or boxes. Keep contrast
-accessible: any new colour needs ≥4.5:1 on white, checked, and noted like the
-tokens above.
+Layout is a centred column (`.wrap`) with sections separated by large vertical
+rhythm rather than rules or boxes. Below 1040px it is a **single column, max
+720px**; from 1040px it widens to **1160px and splits into two columns**.
 
-Verify visually before calling a change done — render it and look at it:
+Two rules hold the wide layout together, and both are easy to break:
+
+- **Sections sharing a row must end up the same height, with no slack.** Grid
+  already equalises the row; each section is a flex column whose chart (or box)
+  is `flex: 1`, so the shorter one grows its chart into the spare space instead
+  of leaving a gap. A section with nothing stretchable in it (`#sec-meta` is
+  just prose) must span both columns, or it strands half a row.
+- **`.wrap` is a class, so it outranks bare element selectors.** Styling
+  `main`/`footer`/`header` padding without the class — `main { padding-top }`
+  vs `main.wrap { padding-top }` — silently loses to `.wrap`'s shorthand. This
+  has now bitten the footer and the main grid.
+
+Sections are hidden when their data is missing, so never pin anything with
+`grid-row`; let the grid auto-flow and only mark the full-width spans.
+
+Keep contrast accessible: any new colour needs ≥4.5:1 on white, checked, and
+noted like the tokens above.
+
+Verify visually before calling a change done — render it and look at it, at
+more than one width (1440, 1040, and just under the 1040 breakpoint):
 
 ```sh
 uv run copel report
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
-  --disable-gpu --virtual-time-budget=9000 --window-size=1200,1500 \
+  --disable-gpu --virtual-time-budget=9000 --window-size=1440,1300 \
   --screenshot=/tmp/s.png "file://$PWD/copel-report.html"
 ```
 

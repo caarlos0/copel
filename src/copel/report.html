@@ -36,7 +36,6 @@
   [hidden] { display: none !important; }
   header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
 
-  main { padding-bottom: 96px; }
   section { margin: 72px 0; }
   h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
        color: var(--ink-3); margin: 0 0 24px; }
@@ -75,6 +74,44 @@
   footer a:hover { text-decoration: underline; }
 
   @media (max-width: 640px) { header { padding-top: 64px; } section { margin: 56px 0; } }
+
+  /* Between tablet and the two-column breakpoint, let the single column use
+     some of the slack rather than sitting at 720px in a 1000px window. */
+  @media screen and (min-width: 860px) { .wrap { max-width: 840px; } }
+
+  /* Wide screens: two columns. Sections are flex columns whose chart (or box)
+     is the flex child, so the shorter section of a row grows its chart into
+     the leftover space instead of leaving a gap - grid rows are equal height
+     by construction, and nothing is wasted. */
+  @media screen and (min-width: 1040px) {
+    .wrap { max-width: 1160px; }
+    /* `.wrap` is a class, so it outranks a bare `main`: match it, or the
+       shorthand padding wins and the header rule lands on the first title. */
+    main.wrap { padding-top: 72px; }
+    main { display: grid; grid-template-columns: 1fr 1fr;
+           column-gap: 32px; row-gap: 64px; align-items: stretch; }
+    section { margin: 0; min-width: 0; }
+    main > section:not(.cards) { display: flex; flex-direction: column; }
+    /* grow into the row's spare height; min-height keeps a chart from
+       shrinking under the single-column design height. */
+    main > section > .chart { flex: 1; min-height: 320px; }
+    main > section > #confianca,
+    main > section > #destaques,
+    main > section > #analise { flex: 1; }
+    /* centre the slack instead of dropping it all under the last line */
+    #confianca { display: flex; flex-direction: column; justify-content: center; }
+    #destaques { grid-auto-rows: 1fr; }
+    /* 180px tracks fit all five summary cards on one row from 1040px up,
+       instead of stranding the fifth one on a row of its own. */
+    .cards { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    /* Full-width: the card grids want the room, the two narrative sections
+       carry wide time series, the goal is two lines of prose that would
+       otherwise strand half a row, and the hourly pair sits side by side. */
+    #sec-cards, #sec-conta, #sec-ciclo, #sec-meta, #sec-hora,
+    #sec-disc { grid-column: 1 / -1; }
+    #sec-hora .chart + .chart { margin-top: 0; }
+    #sec-hora .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  }
 </style></head><body>
 <header class="wrap"><h1>Copel &mdash; consumo de energia</h1><div id="sub"></div>
   <label id="uc-pick" hidden>Unidade consumidora<select id="uc"></select></label></header>
@@ -111,8 +148,10 @@
   <section id="sec-hora"><h2>Consumo por hora (exploratório)</h2>
     <p class="note">Série horária não fecha com o total faturado: use para ver o formato do
       consumo ao longo do dia, não para contabilizar kWh.</p>
-    <div class="chart"><canvas id="hprofile"></canvas></div>
-    <div class="chart"><canvas id="hseries"></canvas></div></section>
+    <div class="charts">
+      <div class="chart"><canvas id="hprofile"></canvas></div>
+      <div class="chart"><canvas id="hseries"></canvas></div>
+    </div></section>
 
   <section id="sec-disc"><h2>Diário vs horário (divergência)</h2>
     <p class="note">Total diário faturado contra a soma do feed horário no mesmo dia.</p>

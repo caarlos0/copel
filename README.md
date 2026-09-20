@@ -108,6 +108,10 @@ internet access. It is an analysis, not just charts:
 Monthly comparisons are normalized to **kWh/day** using the billing dates, so
 longer cycles don't look like worse habits. Sections with no data are omitted.
 
+The layout is a single column up to 1040px and two columns above it, where the
+report widens to 1160px. Sections sharing a row are always the same height:
+each one grows its chart into the spare space rather than leaving a gap.
+
 ### Multiple consumer units (UCs)
 
 With no `UC` in `.env`, every command covers every UC on the account: `sync`
