@@ -131,7 +131,7 @@ def ciclo_atual(monthly, daily):
     ]
     if faixa:
         cards.append({"label": "Fatura estimada",
-                      "value": f"{money(faixa[0])} – {num(faixa[1])}", "note": "faixa grosseira"})
+                      "value": f"{money(faixa[0])} – {num(faixa[1], 2)}", "note": "faixa grosseira"})
     return {
         "titulo": "Ciclo atual", "texto": texto, "notas": notas, "cards": cards,
         "labels": labels, "real": real, "proj": proj,
