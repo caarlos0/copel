@@ -187,7 +187,7 @@ def tendencia(daily):
     return {
         "titulo": "Tendência recente",
         "texto": (f"Os últimos 7 dias medidos ({dd_mm(janela[7]['data'])} a "
-                  f"{dd_mm(janela[-1]['data'])}) somam {num(ult, 1)} kWh/dia, contra "
+                  f"{dd_mm(janela[-1]['data'])}) têm média de {num(ult, 1)} kWh/dia, contra "
                   f"{num(ant, 1)} kWh/dia nos 7 anteriores ({pct_signed(var)})."),
         "destaque": f"Os últimos 7 dias estão {pct_signed(var)} sobre os 7 anteriores "
                     f"({num(ant, 1)} → {num(ult, 1)} kWh/dia).",
@@ -225,7 +225,7 @@ def perfil_semana(daily):
     mf, mu = sum(fds) / len(fds), sum(uteis) / len(uteis)
     return {
         "titulo": "Padrão semanal",
-        "texto": (f"Fins de semana somam {num(mf, 1)} kWh/dia ({len(fds)} dias) contra "
+        "texto": (f"Fins de semana têm média de {num(mf, 1)} kWh/dia ({len(fds)} dias) contra "
                   f"{num(mu, 1)} kWh/dia nos dias úteis ({len(uteis)} dias), "
                   f"{pct_signed((mf - mu) / mu * 100)}. Com tão poucos dias, trate como "
                   f"indício e não como conclusão."),
