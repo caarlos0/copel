@@ -28,7 +28,8 @@ def variacao_conta(monthly):
         f"— ou seja, o fator dominante foi o {dominante}."
     )
     notas = ["Custo efetivo = valor da fatura ÷ kWh do ciclo. Inclui impostos, "
-             "bandeiras e demais encargos, portanto não é a tarifa."]
+             "bandeiras, encargos fixos e, com geração própria, os créditos "
+             "compensados, portanto não é a tarifa."]
     if a["dias"] and b["dias"] and a["dias"] != b["dias"]:
         notas.append(
             f"Os ciclos têm durações diferentes ({a['dias']} e {b['dias']} dias). "
@@ -120,7 +121,7 @@ def ciclo_atual(monthly, daily):
         notas.append(f"Estimativa grosseira de fatura: {money(faixa[0])} a {money(faixa[1])}, "
                      f"aplicando o custo efetivo dos últimos {len(precos)} ciclos "
                      f"({num(lo, 3)}–{num(hi, 3)} R$/kWh). Não considera mudança de "
-                     f"bandeira, reajuste ou alteração de encargos.")
+                     f"bandeira, reajuste, encargos ou créditos de geração.")
     cards = [
         {"label": "Medido no ciclo", "value": f"{num(medido)} kWh",
          "note": f"{len(no_ciclo)} de {decorridos} dias decorridos"},
@@ -245,7 +246,8 @@ def custo_tendencia(monthly):
         "texto": (f"O custo efetivo saiu de {num(ant['preco'], 3)} R$/kWh em "
                   f"{ant['label']} para {num(ult['preco'], 3)} R$/kWh em {ult['label']} "
                   f"({pct_signed(var)} em 12 meses). Parte da variação da conta vem daí, "
-                  f"e não do consumo."),
+                  f"e não do consumo. Com geração própria, isso inclui a variação dos "
+                  f"créditos compensados, não só da tarifa."),
     }
 
 
@@ -278,4 +280,7 @@ def cobertura(daily, hsum, disc, incompletos):
                 f"pode cobrir só parte da instalação (por exemplo, uma das fases): use-o para "
                 f"ver o formato do consumo, não para medir kWh, estimar consumo de base ou "
                 f"atribuir gasto a aparelhos.")
+    itens.append("Os kWh são a energia que o medidor registra vindo da rede. Com geração "
+                 "própria (GD), o que é gerado e consumido na hora não aparece, e os créditos "
+                 "da energia injetada reduzem a fatura sem que a tarifa mude.")
     return itens

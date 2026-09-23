@@ -95,7 +95,7 @@ internet access. It is an analysis, not just charts:
   and how far the hourly feed diverges from the daily totals (on complete days).
 - **Why the bill changed** — the change in the latest invoice split into a
   consumption effect and an effective-cost-per-kWh effect (invoice ÷ kWh, which
-  includes taxes and charges, so it is *not* the tariff).
+  includes taxes, charges and any solar/GD credits, so it is *not* the tariff).
 - **Current cycle projection** — kWh measured so far, projected close, and a
   rough invoice range from recent effective costs.
 - **Goal and daily allowance** — the kWh/day budget needed to finish the cycle
