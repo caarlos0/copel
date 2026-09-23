@@ -146,15 +146,17 @@
     <div class="chart"><canvas id="daily"></canvas></div></section>
 
   <section id="sec-hora"><h2>Consumo por hora (exploratório)</h2>
-    <p class="note">Série horária não fecha com o total faturado: use para ver o formato do
-      consumo ao longo do dia, não para contabilizar kWh.</p>
+    <p class="note">Série horária não fecha com o total diário: use para ver o formato do
+      consumo ao longo do dia, não para contabilizar kWh. Horas que o feed não publicou
+      aparecem como lacuna.</p>
     <div class="charts">
       <div class="chart"><canvas id="hprofile"></canvas></div>
       <div class="chart"><canvas id="hseries"></canvas></div>
     </div></section>
 
   <section id="sec-disc"><h2>Diário vs horário (divergência)</h2>
-    <p class="note">Total diário faturado contra a soma do feed horário no mesmo dia.</p>
+    <p class="note">Total do feed diário contra a soma do feed horário no mesmo dia, só em
+      dias com o feed horário completo.</p>
     <div class="chart"><canvas id="disc"></canvas></div></section>
 </main>
 <footer class="wrap">
@@ -306,7 +308,7 @@ function render(U) {
   show("sec-disc", U.discrepancy.length > 0);
   if (U.discrepancy.length) {
     chart("disc", { type: "bar", data: { labels: U.discrepancy.map(d => d.label), datasets: [
-      { label: "diário (faturado)", data: U.discrepancy.map(d => d.daily), backgroundColor: ocean },
+      { label: "diário", data: U.discrepancy.map(d => d.daily), backgroundColor: ocean },
       { label: "soma do horário", data: U.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base });
   }
 }

@@ -92,7 +92,7 @@ data embedded, but Chart.js and the fonts load from a CDN, so viewing it needs
 internet access. It is an analysis, not just charts:
 
 - **Data confidence first** — how stale each feed is, gaps in the daily series,
-  and how far the hourly feed diverges from billed totals.
+  and how far the hourly feed diverges from the daily totals (on complete days).
 - **Why the bill changed** — the change in the latest invoice split into a
   consumption effect and an effective-cost-per-kWh effect (invoice ÷ kWh, which
   includes taxes and charges, so it is *not* the tariff).

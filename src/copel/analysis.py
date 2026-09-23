@@ -246,7 +246,7 @@ def custo_tendencia(monthly):
     }
 
 
-def cobertura(daily, hsum, disc):
+def cobertura(daily, hsum, disc, incompletos):
     hoje = datetime.date.today()
     itens = []
     if daily:
@@ -261,15 +261,18 @@ def cobertura(daily, hsum, disc):
     if hsum:
         ult_h = max(hsum)
         itens.append(f"Horário: {len(hsum)} dias armazenados, último {dd_mm_yyyy(ult_h)} "
-                     f"({(hoje - to_date(ult_h)).days} dia(s) de atraso).")
+                     f"({(hoje - to_date(ult_h)).days} dia(s) de atraso)"
+                     + (f"; {incompletos} dia(s) com o feed cortado antes das 23h, "
+                        f"com as horas faltantes tratadas como sem leitura." if incompletos else "."))
     else:
         itens.append("Horário: sem dados — nem todo medidor publica essa série.")
     if disc:
         raz = [d["hourly"] / d["daily"] for d in disc if d["daily"]]
         if raz:
             itens.append(
-                f"Em {len(disc)} dias com as duas séries, o somatório horário dá apenas "
-                f"~{num(sum(raz) / len(raz) * 100)}% do total diário faturado. O feed "
-                f"horário serve para ver o formato do consumo, não para medir kWh, "
-                f"estimar consumo de base ou atribuir gasto a aparelhos.")
+                f"Em {len(disc)} dias completos com as duas séries, o somatório horário dá "
+                f"apenas ~{num(sum(raz) / len(raz) * 100)}% do total diário. O feed horário "
+                f"pode cobrir só parte da instalação (por exemplo, uma das fases): use-o para "
+                f"ver o formato do consumo, não para medir kWh, estimar consumo de base ou "
+                f"atribuir gasto a aparelhos.")
     return itens

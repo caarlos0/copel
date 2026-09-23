@@ -41,15 +41,29 @@ def report_uc(con, uc):
             con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora "
                         "WHERE uc = ? GROUP BY data", (uc,))}
 
+    # The feed sometimes stops mid-day and pads the rest with 0.00, and asking
+    # again later returns the same cut-off day. A house on grid supply always
+    # imports something at night, so a zero run reaching 23h is taken as not
+    # reported rather than as zero load. Midday zeros stay: they are real when
+    # solar covers the load.
+    by_day = {}
+    for d, hora, k in hourly_rows:
+        by_day.setdefault(d, []).append((hora, k))
+    hourly_series, incompletos = [], set()
     prof, cnt = [0.0] * 24, [0] * 24
-    for _, hora, k in hourly_rows:
-        h = int(hora[:2])
-        prof[h] += k or 0
-        cnt[h] += 1
+    for d, rows in by_day.items():
+        last = max((i for i, (_, k) in enumerate(rows) if k), default=-1)
+        if len(rows) < 24 or last < len(rows) - 1:
+            incompletos.add(d)
+        for i, (hora, k) in enumerate(rows):
+            k = k if i <= last else None
+            hourly_series.append({"t": f"{dd_mm(d)} {hora[:5]}", "kwh": k})
+            if k is not None:
+                prof[int(hora[:2])] += k
+                cnt[int(hora[:2])] += 1
     hourly_profile = [round(prof[i] / cnt[i], 3) if cnt[i] else 0 for i in range(24)]
-    hourly_series = [{"t": f"{dd_mm(d)} {hora[:5]}", "kwh": k} for d, hora, k in hourly_rows]
     disc = [{"data": d["data"], "label": d["label"], "daily": d["kwh"], "hourly": hsum[d["data"]]}
-            for d in daily if d["data"] in hsum]
+            for d in daily if d["data"] in hsum and d["data"] not in incompletos]
 
     conta = variacao_conta(monthly)
     ciclo = ciclo_atual(monthly, daily)
@@ -89,6 +103,6 @@ def report_uc(con, uc):
         "billChange": conta, "cycle": ciclo, "goal": goal,
         "insights": [{"titulo": i["titulo"], "texto": i["texto"]} for i in insights],
         "highlights": highlights, "summary": summary,
-        "coverage": cobertura(daily, hsum, disc),
+        "coverage": cobertura(daily, hsum, disc, len(incompletos)),
         "hourlyDays": len(hsum),
     }

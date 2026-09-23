@@ -165,7 +165,11 @@ Static values (from the APK + Firebase Remote Config):
   → `{"consumos":[{"hora":"HH:00:00","consumo":kWh}, ...]}`. Lagged rolling
   window (~previous 2 weeks); recent and old days come back all-zero, and some
   meters never populate it. The hour sums are lower than the `mensal` daily
-  totals — looks like a different/partial measurement basis.
+  totals: ~33% on complete days for a three-phase UC, consistent with the feed
+  covering one phase (unconfirmed). Some days stop mid-day and pad the rest
+  with `0.00`, and re-fetching returns the same cut-off; the report treats a
+  zero run reaching 23h as not reported. Midday zeros are real on a GD (solar)
+  UC — every kWh here is grid import, not total household consumption.
 - monthly per year:
   `GET {BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={YYYY}`
   → `{"dadosConsumo":[{"mesReferencia","consumoTotalMes","valorFatura","consumoDia":[]}]}`
