@@ -232,10 +232,13 @@ def perfil_semana(daily):
 
 
 def custo_tendencia(monthly):
-    precos = [m for m in monthly if m["preco"]]
-    if len(precos) < 13:
+    ult = next((m for m in reversed(monthly) if m["preco"]), None)
+    if not ult:
         return None
-    ult, ant = precos[-1], precos[-13]
+    ant = next((m for m in monthly if m["ano"] == ult["ano"] - 1
+                and m["mes"] == ult["mes"] and m["preco"]), None)
+    if not ant:
+        return None
     var = (ult["preco"] - ant["preco"]) / ant["preco"] * 100
     return {
         "titulo": "Custo efetivo ao longo do tempo",

@@ -4,9 +4,13 @@ import os
 import tempfile
 import unittest
 
-from copel import config, db, report
+from copel import analysis, config, db, report
 
 UC = "111111"
+
+
+def month(ano, mes, preco):
+    return {"label": f"{mes:02d}/{ano}", "ano": ano, "mes": mes, "preco": preco}
 
 
 class HourlyTruncationTest(unittest.TestCase):
@@ -47,6 +51,20 @@ class HourlyTruncationTest(unittest.TestCase):
         self.assertIn("~33%", ratio)
         self.assertTrue(any("1 dia(s) com o feed cortado" in c for c in self.p["coverage"]),
                         self.p["coverage"])
+
+
+class CustoTendenciaTest(unittest.TestCase):
+    def test_compares_the_same_month_a_year_earlier_across_gaps(self):
+        monthly = [month(2025, 9, 0.5), month(2025, 10, None)]
+        monthly += [month(2025, m, 0.6) for m in (11, 12)]
+        monthly += [month(2026, m, 0.8) for m in range(1, 9)] + [month(2026, 9, 1.0)]
+        t = analysis.custo_tendencia(monthly)
+        self.assertIsNotNone(t)
+        self.assertIn("0,500 R$/kWh em 09/2025", t["texto"])
+        self.assertIn("+100,0% em 12 meses", t["texto"])
+
+    def test_needs_the_same_month_last_year(self):
+        self.assertIsNone(analysis.custo_tendencia([month(2026, m, 0.8) for m in range(1, 10)]))
 
 
 if __name__ == "__main__":
