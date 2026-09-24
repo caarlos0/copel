@@ -73,6 +73,54 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class CicloIncompletoTest(unittest.TestCase):
+    """The daily feed only serves the open cycle, so a cycle captured in part
+    must be reported against its invoice instead of reading as a low month."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        old = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", old))
+        config.DB_PATH = os.path.join(tmp.name, "t.db")
+        self.con = db.connect()
+        self.addCleanup(self.con.close)
+
+    def cycle(self, mes, ano, kwh, inicio, fim):
+        self.con.execute(
+            "INSERT INTO consumo (uc, mes_referencia, ano, mes, consumo_kwh, "
+            "data_inicio, data_fim) VALUES (?,?,?,?,?,?,?)",
+            (UC, f"{mes:02d}/{ano}", ano, mes, kwh, inicio, fim))
+
+    def days(self, first_iso, n, kwh=10.0):
+        d = datetime.date.fromisoformat(first_iso)
+        for i in range(n):
+            self.con.execute("INSERT INTO consumo_dia (uc, data, consumo_kwh) VALUES (?,?,?)",
+                             (UC, (d + datetime.timedelta(days=i)).isoformat(), kwh))
+
+    def test_partially_captured_closed_cycle_is_reported(self):
+        self.cycle(1, 2020, 300.0, "25/12/2019", "23/01/2020")  # 30 days
+        self.days("2020-01-02", 22)                             # 22 of them
+        (c,) = db.ciclos_incompletos(self.con, UC)
+        self.assertEqual((c["dias"], c["lidos"], c["faltando"]), (30, 22, 8))
+        self.assertEqual((c["kwh_armazenado"], c["kwh_faturado"]), (220.0, 300.0))
+
+    def test_complete_and_never_captured_cycles_are_quiet(self):
+        self.cycle(1, 2020, 300.0, "25/12/2019", "23/01/2020")  # complete
+        self.days("2019-12-25", 30)
+        self.cycle(2, 2020, 300.0, "24/01/2020", "22/02/2020")  # never captured
+        self.assertEqual(db.ciclos_incompletos(self.con, UC), [])
+
+    def test_open_cycle_is_not_reported_yet(self):
+        hoje = datetime.date.today()
+        ini = hoje - datetime.timedelta(days=10)
+        fim = hoje + datetime.timedelta(days=10)
+        self.cycle(hoje.month, hoje.year, 300.0,
+                   ini.strftime("%d/%m/%Y"), fim.strftime("%d/%m/%Y"))
+        self.days(ini.isoformat(), 3)
+        self.assertEqual(db.ciclos_incompletos(self.con, UC), [])
+
+
 class BackfillWalkTest(unittest.TestCase):
     """The daily backfill must discover Copel's window instead of assuming it:
     walk back from the current month, stop once it is refused repeatedly."""

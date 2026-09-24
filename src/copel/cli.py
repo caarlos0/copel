@@ -7,8 +7,8 @@ import sys
 
 from . import config, report
 from .api import Copel
-from .db import connect, stored_ucs, sync
-from .fmt import dd_mm_yyyy
+from .db import ciclos_incompletos, connect, stored_ucs, sync
+from .fmt import dd_mm_yyyy, num
 
 USAGE = """Usage:
   copel sync           incremental update of copel.db (default)
@@ -23,18 +23,31 @@ USAGE = """Usage:
 
 def cmd_sync(c):
     con = connect()
-    ucs, (m_ins, m_upd), (d_ins, d_upd), h_days = sync(c, con)
+    ucs, (m_ins, m_upd), (d_ins, d_upd, d_feed), h_days = sync(c, con)
     months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
     days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
     last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
     hours = con.execute("SELECT COUNT(*) FROM consumo_hora").fetchone()[0]
     hour_days = con.execute("SELECT COUNT(DISTINCT data) FROM consumo_hora").fetchone()[0]
+    avisos = [(uc, ciclo) for uc in ucs for ciclo in ciclos_incompletos(con, uc)]
     con.close()
     print(f"UCs sincronizadas: {', '.join(ucs)}")
     print(f"mensal:  +{m_ins} novos, {m_upd} atualizados ({months} no total)")
     print(f"diário:  +{d_ins} novos, {d_upd} atualizados ({days} no total, último {last_day})")
     print(f"horário: +{h_days} dias novos ({hours} horas em {hour_days} dias)")
     print(f"banco: {config.DB_PATH}")
+    if not d_feed:
+        print("\naviso: nenhum dia veio do feed diário, nem do ciclo aberto nem do\n"
+              "  histórico. Verifique o login e a conectividade.")
+    if avisos:
+        print("\nleitura diária parcial (a Copel não publica todos os dias do ciclo;\n"
+              "os totais mensais, que vêm da fatura, estão completos):")
+        for uc, ciclo in avisos:
+            perdido = (ciclo["kwh_faturado"] or 0) - ciclo["kwh_armazenado"]
+            pct = perdido / ciclo["kwh_faturado"] * 100 if ciclo["kwh_faturado"] else 0
+            print(f"  {ciclo['mes']}  {ciclo['lidos']:>2}/{ciclo['dias']} dias  "
+                  f"{num(ciclo['kwh_armazenado']):>6} de {num(ciclo['kwh_faturado']):>6} kWh"
+                  f"  ({num(pct, 1)}% de fora)")
 
 
 def cmd_consumo(c):

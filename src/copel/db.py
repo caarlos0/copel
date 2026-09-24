@@ -74,12 +74,46 @@ def past_cycles(hoje=None):
             mes, ano = 12, ano - 1
 
 
+def ciclos_incompletos(con, uc):
+    """Closed billing cycles whose stored daily series has holes.
+
+    The daily feed only ever serves the open cycle, so a day that is not
+    captured before the cycle rolls is gone for good. Cycles we never started
+    capturing are skipped: only a partial cycle silently skews the daily
+    analysis, because its total looks like a full month but is not."""
+    hoje = datetime.date.today()
+    out = []
+    for mes_ref, kwh, ini, fim in con.execute(
+            "SELECT mes_referencia, consumo_kwh, data_inicio, data_fim FROM consumo "
+            "WHERE uc = ? AND data_inicio IS NOT NULL AND data_fim IS NOT NULL "
+            "ORDER BY ano, mes", (uc,)):
+        try:
+            ini = datetime.date.fromisoformat(iso_date(ini))
+            fim = datetime.date.fromisoformat(iso_date(fim))
+        except ValueError:
+            continue
+        if fim >= hoje:
+            continue  # still open, the feed can still fill it in
+        dias = (fim - ini).days + 1
+        lidos, soma = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(consumo_kwh), 0) FROM consumo_dia "
+            "WHERE uc = ? AND consumo_kwh IS NOT NULL AND data BETWEEN ? AND ?",
+            (uc, ini.isoformat(), fim.isoformat())).fetchone()
+        if not lidos or lidos >= dias:
+            continue  # never captured, or already complete
+        out.append({
+            "mes": mes_ref, "inicio": ini.isoformat(), "fim": fim.isoformat(),
+            "dias": dias, "lidos": lidos, "faltando": dias - lidos,
+            "kwh_faturado": kwh, "kwh_armazenado": round(soma, 2),
+        })
+    return out
+
 
 def sync(c, con):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
     year plus newer years), and upsert the current cycle's daily rows."""
     ucs = c.all_ucs()
-    inserted = updated = day_ins = day_upd = hour_days = 0
+    inserted = updated = day_ins = day_upd = day_feed = hour_days = 0
     for uc in ucs:
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
         max_year = row[0]
@@ -130,6 +164,7 @@ def sync(c, con):
                 vazios += 1
                 if vazios >= DAILY_BACKFILL_STOP_AFTER:
                     break
+        day_feed += len(dias)
 
         for d in dias:
             iso = iso_date(d["data"])
@@ -170,4 +205,4 @@ def sync(c, con):
                 """, (uc, iso, r["hora"], r.get("consumo")))
             hour_days += 1
         con.commit()
-    return ucs, (inserted, updated), (day_ins, day_upd), hour_days
+    return ucs, (inserted, updated), (day_ins, day_upd, day_feed), hour_days

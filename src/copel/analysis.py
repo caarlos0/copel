@@ -251,7 +251,7 @@ def custo_tendencia(monthly):
     }
 
 
-def cobertura(daily, hsum, disc, incompletos):
+def cobertura(daily, hsum, disc, incompletos, ciclos=()):
     hoje = datetime.date.today()
     itens = []
     if daily:
@@ -263,6 +263,19 @@ def cobertura(daily, hsum, disc, incompletos):
                      + (f", {buracos} dia(s) sem leitura no intervalo." if buracos else "."))
     else:
         itens.append("Diário: sem dados. Rode o sync.")
+    if ciclos:
+        c = ciclos[-1]
+        perdido = (c["kwh_faturado"] or 0) - c["kwh_armazenado"]
+        pct = perdido / c["kwh_faturado"] * 100 if c["kwh_faturado"] else 0
+        itens.append(
+            f"A Copel não publica leitura diária para todos os dias de um ciclo: no último "
+            f"fechado ({c['mes']}) são {c['lidos']} dos {c['dias']} dias, "
+            f"{num(c['kwh_armazenado'])} dos {num(c['kwh_faturado'])} kWh da fatura "
+            f"({num(pct, 1)}% de fora)"
+            + (f", e o mesmo vale para outros {len(ciclos) - 1} ciclos. " if len(ciclos) > 1
+               else ". ")
+            + "Para comparar ciclos entre si, use o gráfico mensal, que vem da fatura e "
+              "está completo.")
     if hsum:
         ult_h = max(hsum)
         itens.append(f"Horário: {len(hsum)} dias armazenados, último {dd_mm_yyyy(ult_h)} "
