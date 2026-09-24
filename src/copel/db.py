@@ -5,7 +5,8 @@ import json
 import sqlite3
 
 from . import config
-from .config import HOURLY_LOOKBACK_DAYS
+from .config import (DAILY_BACKFILL_FLOOR, DAILY_BACKFILL_STOP_AFTER,
+                     HOURLY_LOOKBACK_DAYS)
 from .fmt import iso_date, mes_ano
 
 
@@ -60,6 +61,20 @@ def stored_ucs(c, con):
                                       "UNION SELECT uc FROM consumo_hora ORDER BY uc")]
 
 
+def past_cycles(hoje=None):
+    """Billing references (month, year), newest first, from the current month
+    back to the oldest one the app offers. Callers are expected to stop early,
+    once Copel has refused a few in a row."""
+    d = hoje or datetime.date.today()
+    mes, ano = d.month, d.year
+    while (ano, mes) >= (DAILY_BACKFILL_FLOOR[1], DAILY_BACKFILL_FLOOR[0]):
+        yield mes, ano
+        mes -= 1
+        if mes == 0:
+            mes, ano = 12, ano - 1
+
+
+
 def sync(c, con):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
     year plus newer years), and upsert the current cycle's daily rows."""
@@ -101,8 +116,22 @@ def sync(c, con):
                       m.get("valorFatura"), m.get("dataInicioFaturamento"),
                       m.get("dataFimFaturamento"), len(m.get("consumoDia", [])), raw))
 
-        # daily consumption for the current cycle
-        for d in c.consumo_diario(uc):
+        # daily consumption: the open cycle, plus the past cycles Copel still
+        # serves. `atual` alone loses whatever was not captured before a cycle
+        # closed, so the mesAnoRef backfill is what keeps the history honest.
+        dias = list(c.consumo_diario(uc))
+        vazios = 0
+        for mes, ano in past_cycles():
+            ciclo = c.consumo_diario_ref(uc, mes, ano)
+            if ciclo:
+                dias += ciclo
+                vazios = 0
+            else:
+                vazios += 1
+                if vazios >= DAILY_BACKFILL_STOP_AFTER:
+                    break
+
+        for d in dias:
             iso = iso_date(d["data"])
             kwh = d.get("consumo")
             existing = con.execute(

@@ -126,13 +126,31 @@ class Copel:
 
     def consumo_diario(self, uc):
         """Per-day kWh for the current billing cycle. Returns a list of
-        {"data": "DD/MM/YYYY", "consumo": kWh}. Run regularly to accumulate a
-        full daily history (the endpoint only exposes the open cycle)."""
+        {"data": "DD/MM/YYYY", "consumo": kWh}."""
         return self._json(
             "GET",
             f"{BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar",
             chave=self.chave,
         ).get("consumos", [])
+
+    def consumo_diario_ref(self, uc, mes, ano):
+        """Per-day kWh for one past billing cycle, same shape as
+        `consumo_diario`. The month is non-zero-padded and the year is the last
+        two digits, e.g. 9/26 for the cycle billed as 09/2026.
+
+        Copel keeps roughly the last 7 cycles here; older ones answer 444
+        "Período informado não permitido.", which comes back as an empty list."""
+        status, body = self._call(
+            "GET",
+            f"{BASE_WWW}/v2/smart/consumo/mensal/{uc}/mesAnoRef/{int(mes)}/{int(ano) % 100}/listar",
+            chave=self.chave,
+        )
+        if status != 200:
+            return []
+        try:
+            return json.loads(body).get("consumos") or []
+        except ValueError:
+            return []
 
     def consumo_hora(self, uc, day, month, year):
         """Per-hour kWh for one day: [{"hora": "HH:00:00", "consumo": kWh}].

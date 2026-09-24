@@ -26,6 +26,15 @@ X_API_KEY = "maN6gxYo1PKnJYR1T5wMc1KJ3AHS3GhwJj2mkwinG05TuI1E"
 # Already-captured days are skipped.
 HOURLY_LOOKBACK_DAYS = 21
 
+# Past billing cycles to re-fetch the daily series for, via the mesAnoRef
+# route. The backfill walks back from the current month and stops once Copel
+# has refused this many cycles in a row, so it discovers the real window
+# instead of assuming one (observed: ~7 cycles, older ones answer 444
+# "Período informado não permitido."). The floor is the oldest reference the
+# app itself offers, from `dataReferenciaMinimaRelatorioConsumo`.
+DAILY_BACKFILL_STOP_AFTER = 3
+DAILY_BACKFILL_FLOOR = (9, 2016)
+
 
 def _load_env():
     path = os.path.join(ROOT, ".env")

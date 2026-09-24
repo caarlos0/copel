@@ -1,5 +1,7 @@
 """Tests for the report's arithmetic on shapes seen in real data."""
 
+import datetime
+import itertools
 import os
 import tempfile
 import unittest
@@ -69,3 +71,16 @@ class CustoTendenciaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackfillWalkTest(unittest.TestCase):
+    """The daily backfill must discover Copel's window instead of assuming it:
+    walk back from the current month, stop once it is refused repeatedly."""
+
+    def test_walks_back_from_current_month(self):
+        got = list(itertools.islice(db.past_cycles(datetime.date(2026, 2, 15)), 4))
+        self.assertEqual(got, [(2, 2026), (1, 2026), (12, 2025), (11, 2025)])
+
+    def test_stops_at_the_oldest_reference_the_app_offers(self):
+        got = list(db.past_cycles(datetime.date(2016, 11, 5)))
+        self.assertEqual(got, [(11, 2016), (10, 2016), (9, 2016)])
