@@ -133,11 +133,26 @@ sqlite3 copel.db "SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data
 Both feeds are windowed, so run `sync` regularly (for example a daily
 `cron`/`launchd` job) and the tables accumulate history over time:
 
-- **daily** is exposed only for the current open billing cycle (~last 20-30 days).
+- **daily** comes from two routes: the open billing cycle, plus a backfill over
+  the past cycles Copel still serves (observed: the last **7**). `sync` walks
+  back until the API refuses a few in a row, so a fresh database picks up
+  roughly six months of daily history on its first run.
 - **hourly** is a lagged, rolling window (roughly the previous ~2 weeks); `sync`
   looks back `HOURLY_LOOKBACK_DAYS` (21) and stores each day once it appears.
   Days older than the window never come back, so a longer lookback only costs
   requests. Some meters report daily totals only, so hourly may be empty.
+
+> [!IMPORTANT]
+> Daily history older than ~7 billing cycles is **unrecoverable** — the API
+> answers `Período informado não permitido.` and there is no other route to it.
+> The local database is the only place it survives, so keep `copel.db` and sync
+> at least a couple of times a year.
+>
+> Copel also does not publish a reading for *every* day of a cycle; gaps of 10-50%
+> of the billed kWh are normal. `sync` and the report both reconcile each cycle
+> against its invoice and say so, because a partial cycle otherwise reads as a
+> low month. Use the **monthly** chart, which comes from the invoice, to compare
+> cycles; use the daily series for shape within a cycle.
 
 ## Database
 

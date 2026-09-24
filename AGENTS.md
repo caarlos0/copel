@@ -157,9 +157,25 @@ Static values (from the APK + Firebase Remote Config):
 
 ## Data endpoints
 
-- daily (current billing cycle only):
+- daily, open cycle only:
   `GET {BASE_WWW}/v2/smart/consumo/mensal/{uc}/atual/listar`
-  → `{"consumos":[{"data":"DD/MM/YYYY","consumo":kWh}, ...]}`
+  → `{"consumos":[{"data":"DD/MM/YYYY","consumo":kWh}, ...]}`. Here `atual` is a
+  literal segment, not a selector. Empty right after a cycle rolls over.
+- daily, past cycles:
+  `GET {BASE_WWW}/v2/smart/consumo/mensal/{uc}/mesAnoRef/{m}/{yy}/listar`
+  → same shape. **Month non-zero-padded, year two digits** (`mesAnoRef/9/26` is
+  the cycle billed as 09/2026) — that encoding is why every guess with a
+  four-digit year missed it. Serves roughly the **last 7 cycles**; anything
+  older, *and the currently open cycle*, answers `444 {"mensagem":"Período
+  informado não permitido."}`, so both routes are needed. `db.sync` walks back
+  from the current month and stops after `DAILY_BACKFILL_STOP_AFTER` refusals,
+  so it discovers the real window instead of assuming one.
+
+  Copel does not publish a reading for every day of a cycle — observed coverage
+  ran from 12/29 to 28/32 days, i.e. 7-57% of the billed kWh missing. That is
+  the API's own gap, not a sync failure, so never infer a trend from comparing
+  daily *totals* across cycles; `db.ciclos_incompletos()` reconciles each cycle
+  against its invoice and both the CLI and the report surface the shortfall.
 - hourly (one day; date parts non-zero-padded, after a literal `data/` segment):
   `GET {BASE_WWW}/v2/smart/consumo/diario/{uc}/data/{d}/{m}/{yyyy}/listar`
   → `{"consumos":[{"hora":"HH:00:00","consumo":kWh}, ...]}`. Lagged rolling
@@ -308,11 +324,37 @@ Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal
   Earlier guesses failed because `dd/MM/yyyy` in one segment hits Tomcat's
   encoded-slash rejection (`400`), and other single tokens `404`. Found by
   capturing a single-day tap in "minha energia".
-- **Still not solved:** past-period *daily* (the `mensal/{uc}/{X}/listar`
-  selector for cycles other than `atual`).
+- **Past-period daily: solved, via `mesAnoRef` (see Data endpoints).** It was
+  found by capturing a tap on a previous invoice in "minha energia", after
+  ~40 blind probes had failed. The lesson is in the runbook already: **capture,
+  don't guess.** String-grepping `libapp.so` proves a fragment *exists* but
+  never reveals how the URL is assembled, because Flutter interns the pieces —
+  `mesAnoRef` sits in the binary nowhere near the path it belongs to, and
+  dumping neighbouring strings by index returns unrelated noise.
+
+  Ruled out for real, don't redo:
+  - every other `mensal/{uc}/{X}/listar` selector (`anterior`, `ultimo`, numeric
+    indexes, `092026`, the invoice number, `periodo/...`, `data/...`, v1/v3).
+  - a four-digit year on `mesAnoRef` — it must be two digits.
+  - daily older than ~7 cycles: `444 "Período informado não permitido."` for
+    every month probed back to 2016. It is a rolling server window, not a
+    meter-age or data-availability effect.
+  - `/relatorio-consumo/referencia/`, `/v3/energia/uc/`, `/v2/energia/` — real
+    strings in `libapp.so`, but every shape probed 404s on `BASE_WWW` (bare,
+    `/v2`, `/v3`, `/v2/smart`) and on `mbl-rei-api`. Still unexplored by
+    capture; `podeBaixarRelatorioConsumo` + `dataReferenciaMinimaRelatorioConsumo:
+    "09/2016"` in `uc/v3/listar` suggest a downloadable report reaching much
+    further back than 7 cycles.
+  - The full service list under `api.copel.com/appcopel` is `dis/mbl/{mbl-rei-api,
+    mbl-distributed-generation-api, mbl-power-outage-api,
+    mbl-troca-titularidade-api}`, `dis/elt/dis_uc_addresses/_search` and
+    `hol/pcm/{pcm-auth-api, pcm-assistant-app-api, pcm-installment-api}`.
 - **Backend echoes doubled paths in 4xx errors** (`.../x/x`); it's cosmetic, not
   a routing signal. Distinguish real cases by `404` (no route) vs `400` (route
-  ok, bad params).
+  ok, bad params). On `api.copel.com` the `404` body is Spring JSON that echoes
+  the (doubled) path, which is a quick way to confirm you hit the right service.
+  Copel's own business errors come back as `444` with a `{"codigo","mensagem"}`
+  body — a `444` means the route exists and answered.
 
 ## Tools
 
