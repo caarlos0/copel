@@ -6,7 +6,7 @@ import os
 from .analysis import (ano_anterior, ciclo_atual, cobertura, custo_tendencia,
                        dias_atipicos, meta, perfil_semana, tendencia,
                        variacao_conta)
-from .db import ciclos_incompletos
+from .db import cobertura_ciclos
 from .fmt import MESES, dd_mm, iso_date, money, num, parse_brl, to_date
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report.html")
@@ -97,6 +97,9 @@ def report_uc(con, uc):
         summary.append({"label": "Ciclo atual", "value": f"{num(ciclo['projecao'])} kWh",
                         "note": "projeção"})
 
+    ciclos_cob = cobertura_ciclos(con, uc)
+    curto = {m["label"]: m["curto"] for m in monthly}
+
     return {
         "uc": uc,
         "monthly": monthly, "daily": daily, "dailyStats": dstats,
@@ -105,6 +108,9 @@ def report_uc(con, uc):
         "insights": [{"titulo": i["titulo"], "texto": i["texto"]} for i in insights],
         "highlights": highlights, "summary": summary,
         "coverage": cobertura(daily, hsum, disc, len(incompletos),
-                              ciclos_incompletos(con, uc)),
+                              [c for c in ciclos_cob if not c["completo"]]),
+        "cycleCoverage": [{**c, "curto": curto.get(c["mes"], c["mes"]),
+                           "pct": round(c["kwh_armazenado"] / c["kwh_faturado"] * 100, 1)
+                           if c["kwh_faturado"] else None} for c in ciclos_cob],
         "hourlyDays": len(hsum),
     }

@@ -73,9 +73,10 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class CicloIncompletoTest(unittest.TestCase):
-    """The daily feed only serves the open cycle, so a cycle captured in part
-    must be reported against its invoice instead of reading as a low month."""
+class CoberturaCiclosTest(unittest.TestCase):
+    """Copel publishes a reading for only part of each cycle, so every closed
+    cycle must be reconciled against its invoice: a partial one otherwise
+    reads as a low month."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -98,18 +99,32 @@ class CicloIncompletoTest(unittest.TestCase):
             self.con.execute("INSERT INTO consumo_dia (uc, data, consumo_kwh) VALUES (?,?,?)",
                              (UC, (d + datetime.timedelta(days=i)).isoformat(), kwh))
 
-    def test_partially_captured_closed_cycle_is_reported(self):
+    def test_partial_cycle_is_measured_against_the_invoice(self):
         self.cycle(1, 2020, 300.0, "25/12/2019", "23/01/2020")  # 30 days
         self.days("2020-01-02", 22)                             # 22 of them
-        (c,) = db.ciclos_incompletos(self.con, UC)
+        (c,) = db.cobertura_ciclos(self.con, UC)
         self.assertEqual((c["dias"], c["lidos"], c["faltando"]), (30, 22, 8))
         self.assertEqual((c["kwh_armazenado"], c["kwh_faturado"]), (220.0, 300.0))
+        self.assertFalse(c["completo"])
 
-    def test_complete_and_never_captured_cycles_are_quiet(self):
-        self.cycle(1, 2020, 300.0, "25/12/2019", "23/01/2020")  # complete
+    def test_complete_cycle_is_reported_as_complete(self):
+        self.cycle(1, 2020, 300.0, "25/12/2019", "23/01/2020")
         self.days("2019-12-25", 30)
-        self.cycle(2, 2020, 300.0, "24/01/2020", "22/02/2020")  # never captured
-        self.assertEqual(db.ciclos_incompletos(self.con, UC), [])
+        (c,) = db.cobertura_ciclos(self.con, UC)
+        self.assertTrue(c["completo"])
+        self.assertEqual(c["faltando"], 0)
+
+    def test_cycle_without_a_billed_total_is_skipped(self):
+        self.con.execute(
+            "INSERT INTO consumo (uc, mes_referencia, ano, mes, consumo_kwh, "
+            "data_inicio, data_fim) VALUES (?,?,?,?,?,?,?)",
+            (UC, "01/2020", 2020, 1, None, "25/12/2019", "23/01/2020"))
+        self.days("2020-01-02", 22)
+        self.assertEqual(db.cobertura_ciclos(self.con, UC), [])
+
+    def test_never_captured_cycle_is_skipped(self):
+        self.cycle(2, 2020, 300.0, "24/01/2020", "22/02/2020")
+        self.assertEqual(db.cobertura_ciclos(self.con, UC), [])
 
     def test_open_cycle_is_not_reported_yet(self):
         hoje = datetime.date.today()
@@ -118,7 +133,7 @@ class CicloIncompletoTest(unittest.TestCase):
         self.cycle(hoje.month, hoje.year, 300.0,
                    ini.strftime("%d/%m/%Y"), fim.strftime("%d/%m/%Y"))
         self.days(ini.isoformat(), 3)
-        self.assertEqual(db.ciclos_incompletos(self.con, UC), [])
+        self.assertEqual(db.cobertura_ciclos(self.con, UC), [])
 
 
 class BackfillWalkTest(unittest.TestCase):

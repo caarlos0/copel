@@ -74,18 +74,20 @@ def past_cycles(hoje=None):
             mes, ano = 12, ano - 1
 
 
-def ciclos_incompletos(con, uc):
-    """Closed billing cycles whose stored daily series has holes.
+def cobertura_ciclos(con, uc):
+    """How much of each closed billing cycle the stored daily series covers.
 
-    The daily feed only ever serves the open cycle, so a day that is not
-    captured before the cycle rolls is gone for good. Cycles we never started
-    capturing are skipped: only a partial cycle silently skews the daily
-    analysis, because its total looks like a full month but is not."""
+    Cycles we never captured a single day of are skipped: they predate the
+    database and say nothing useful. Cycles with no billed total are skipped
+    too, since there is nothing to reconcile them against. Everything else is
+    reported, complete or not, so the report can chart the daily sum against
+    what was actually billed."""
     hoje = datetime.date.today()
     out = []
     for mes_ref, kwh, ini, fim in con.execute(
             "SELECT mes_referencia, consumo_kwh, data_inicio, data_fim FROM consumo "
             "WHERE uc = ? AND data_inicio IS NOT NULL AND data_fim IS NOT NULL "
+            "AND consumo_kwh IS NOT NULL "
             "ORDER BY ano, mes", (uc,)):
         try:
             ini = datetime.date.fromisoformat(iso_date(ini))
@@ -99,11 +101,12 @@ def ciclos_incompletos(con, uc):
             "SELECT COUNT(*), COALESCE(SUM(consumo_kwh), 0) FROM consumo_dia "
             "WHERE uc = ? AND consumo_kwh IS NOT NULL AND data BETWEEN ? AND ?",
             (uc, ini.isoformat(), fim.isoformat())).fetchone()
-        if not lidos or lidos >= dias:
-            continue  # never captured, or already complete
+        if not lidos:
+            continue  # never captured
         out.append({
             "mes": mes_ref, "inicio": ini.isoformat(), "fim": fim.isoformat(),
             "dias": dias, "lidos": lidos, "faltando": dias - lidos,
+            "completo": lidos >= dias,
             "kwh_faturado": kwh, "kwh_armazenado": round(soma, 2),
         })
     return out

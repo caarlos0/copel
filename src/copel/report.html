@@ -107,7 +107,7 @@
     /* Full-width: the card grids want the room, the two narrative sections
        carry wide time series, the goal is two lines of prose that would
        otherwise strand half a row, and the hourly pair sits side by side. */
-    #sec-cards, #sec-conta, #sec-ciclo, #sec-meta, #sec-hora,
+    #sec-cards, #sec-conta, #sec-ciclo, #sec-meta, #sec-daily, #sec-hora,
     #sec-disc { grid-column: 1 / -1; }
     #sec-hora .chart + .chart { margin-top: 0; }
     #sec-hora .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
@@ -141,6 +141,12 @@
 
   <section id="sec-monthly"><h2>Consumo mensal e valor da fatura</h2>
     <div class="chart"><canvas id="monthly"></canvas></div></section>
+
+  <section id="sec-cobertura"><h2>Série diária vs fatura</h2>
+    <p class="note">Soma dos dias que a Copel publicou em cada ciclo, contra o total
+      faturado. A diferença é leitura que a Copel não publica: para comparar ciclos
+      entre si, use o consumo mensal, que vem da fatura.</p>
+    <div class="chart"><canvas id="cobertura"></canvas></div></section>
 
   <section id="sec-daily"><h2>Consumo diário</h2>
     <div class="chart"><canvas id="daily"></canvas></div></section>
@@ -294,6 +300,20 @@ function render(U) {
       { type: "line", label: "mediana", data: U.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
       { type: "line", label: "limite de dia atípico", data: U.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
     chart("daily", { data: { labels: U.daily.map(d => d.label), datasets: dds }, options: base });
+  }
+
+  show("sec-cobertura", (U.cycleCoverage || []).length > 0);
+  if ((U.cycleCoverage || []).length) {
+    const cc = U.cycleCoverage;
+    chart("cobertura", { type: "bar", data: { labels: cc.map(c => c.curto), datasets: [
+      { label: "soma da série diária", data: cc.map(c => c.kwh_armazenado), backgroundColor: ocean },
+      { label: "total faturado", data: cc.map(c => c.kwh_faturado), backgroundColor: C.faint } ] },
+      options: { ...base, plugins: { ...base.plugins,
+        tooltip: { ...base.plugins.tooltip, callbacks: { ...base.plugins.tooltip.callbacks,
+          afterBody: i => { const c = cc[i[0].dataIndex];
+            return c.lidos + " de " + c.dias + " dias publicados"
+              + (c.pct === null ? "" : " (" + fmt(c.pct, 1) + "% do faturado)"); }
+        } } } } });
   }
 
   show("sec-hora", U.hourlyProfile.some(v => v > 0));

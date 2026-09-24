@@ -7,7 +7,7 @@ import sys
 
 from . import config, report
 from .api import Copel
-from .db import ciclos_incompletos, connect, stored_ucs, sync
+from .db import cobertura_ciclos, connect, stored_ucs, sync
 from .fmt import dd_mm_yyyy, num
 
 USAGE = """Usage:
@@ -29,7 +29,7 @@ def cmd_sync(c):
     last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
     hours = con.execute("SELECT COUNT(*) FROM consumo_hora").fetchone()[0]
     hour_days = con.execute("SELECT COUNT(DISTINCT data) FROM consumo_hora").fetchone()[0]
-    avisos = [(uc, ciclo) for uc in ucs for ciclo in ciclos_incompletos(con, uc)]
+    avisos = [(uc, c) for uc in ucs for c in cobertura_ciclos(con, uc) if not c["completo"]]
     con.close()
     print(f"UCs sincronizadas: {', '.join(ucs)}")
     print(f"mensal:  +{m_ins} novos, {m_upd} atualizados ({months} no total)")
