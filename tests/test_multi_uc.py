@@ -96,6 +96,9 @@ class MultiUCTest(unittest.TestCase):
             html = f.read()
         payload = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])
         self.assertEqual([u["uc"] for u in payload["ucs"]], [A, B])
+        self.assertIn('<canvas id="preco"></canvas>', html)
+        self.assertIn('<canvas id="monthly-cost"></canvas>', html)
+        self.assertIn("const waterfall =", html)
         # the listener itself must fall back: an unknown or empty hash (Back out
         # of a selection) has to re-render, not leave the view on the old UC.
         # Scoped to the listener line, because the initial select() call carries
@@ -113,6 +116,20 @@ class MultiUCTest(unittest.TestCase):
         payload = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])
         self.assertEqual([u["uc"] for u in payload["ucs"]], [A, B])
         self.assertEqual([u["bills"][0]["kwh"] for u in payload["ucs"]], [100.0, 200.0])
+
+    def test_report_counts_readings_not_calendar_placeholders(self):
+        self.con.execute("INSERT INTO consumo_dia (uc,data,consumo_kwh) VALUES (?,?,?)",
+                         (A, "2026-01-12", 0))
+        self.con.commit()
+        out = os.path.join(self.tmp.name, "gaps.html")
+        with mock.patch.object(sys, "argv", ["copel", "report", out]):
+            output = run(cli.cmd_report, FakeCopel())
+        self.assertIn(f"UC {A}: 1 ciclos, 2 dias, 1 dias com dados horários", output)
+        self.assertIn(f"UC {B}: 1 ciclos, 1 dias, 0 dias com dados horários", output)
+        with open(out) as f:
+            payload = json.loads(f.read().split("const DATA = ", 1)[1].split(";\n", 1)[0])
+        self.assertEqual(len(payload["ucs"][0]["daily"]), 3)
+        self.assertIsNone(payload["ucs"][0]["daily"][1]["kwh"])
 
     def test_dia_prints_one_block_per_uc_and_never_sums_them(self):
         out = run(cli.cmd_dia, FakeCopel())

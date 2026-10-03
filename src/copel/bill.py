@@ -5,8 +5,8 @@ import json
 import os
 
 from .analysis import ciclo_atual
-from .fmt import dd_mm, dd_mm_yyyy, iso_date, parse_brl, to_date
-from .report import hourly_days
+from .fmt import dd_mm_yyyy, iso_date, parse_brl, to_date
+from .report import daily_series, hourly_days
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bill.html")
 PDF_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bill_pdf.js")
@@ -31,10 +31,7 @@ def _period_series(con, uc, start, end):
             (uc, start, end),
         )
     }
-    daily = []
-    for offset in range(days):
-        date = (first + datetime.timedelta(days=offset)).isoformat()
-        daily.append({"data": date, "label": dd_mm(date), "kwh": stored.get(date)})
+    daily = daily_series(stored, start, end)
     hourly = hourly_days(con.execute(
         "SELECT data, hora, consumo_kwh FROM consumo_hora "
         "WHERE uc = ? AND data BETWEEN ? AND ? ORDER BY data, hora",
@@ -79,7 +76,7 @@ def _period_flags(start, end, flags):
     return {"items": matched, "missing": missing}
 
 
-def bill_uc(con, uc, flags=None):
+def bill_uc(con, uc, flags=None, as_of=None):
     """Bills and the daily/hourly rows that fall inside each billing period."""
     flags = flags or {}
     bills = []
@@ -144,7 +141,7 @@ def bill_uc(con, uc, flags=None):
             (uc,),
         )
     ]
-    cycle = ciclo_atual(monthly, stored_daily)
+    cycle = ciclo_atual(monthly, stored_daily, as_of)
     current = None
     if cycle:
         daily, hourly, days = _period_series(con, uc, cycle["inicio"], cycle["fim"])

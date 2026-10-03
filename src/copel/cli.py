@@ -157,7 +157,8 @@ def cmd_report(c):
         f.write(report.render(payload))
     print(f"gerado {out}")
     for u in ucs:
-        print(f"  UC {u['uc']}: {len(u['monthly'])} ciclos, {len(u['daily'])} dias, "
+        days = sum(d["kwh"] is not None for d in u["daily"])
+        print(f"  UC {u['uc']}: {len(u['monthly'])} ciclos, {days} dias, "
               f"{u['hourlyDays']} dias com dados horários")
 
 

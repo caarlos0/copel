@@ -24,18 +24,24 @@
   * { box-sizing: border-box; }
   body { font: 400 14px/1.75 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
   .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
-  header.wrap { padding: 96px 24px 0; }
-  h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-  #sub { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
+  header.wrap { padding: 48px 24px 0; line-height: 1.65; }
+  .header-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+  .eyebrow { color: var(--accent); font-size: 10.5px; font-weight: 700; letter-spacing: .12em;
+             text-transform: uppercase; margin-bottom: 6px; }
+  h1 { margin: 0; font-size: 25px; line-height: 1.2; font-weight: 700; letter-spacing: -.03em; }
+  .header-meta { text-align: right; }
+  #sub { color: var(--ink-3); font-size: 11.5px; }
+  #period { margin: 16px 0 4px; font-size: 11.5px; line-height: 1.65; }
   .data-status { color: var(--ink-2); cursor: help; text-decoration: underline dotted;
                  text-underline-offset: 3px; }
-  .picks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 14px; }
+  .picks { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+           gap: 8px 20px; margin-top: 8px; }
   .pick { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3);
-          font-size: 12.5px; }
+          font-size: 11.5px; }
   .pick select { font: inherit; color: var(--ink); background: var(--surface);
                  border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; }
   [hidden] { display: none !important; }
-  header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
+  header::after { content: ""; display: block; height: 3px; margin-top: 24px; background: var(--ocean); }
   main.wrap { padding-top: 72px; }
   section { margin: 0 0 72px; }
   h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
@@ -76,7 +82,10 @@
   footer a { color: var(--accent); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
   @media (max-width: 640px) {
-    header.wrap { padding-top: 64px; }
+    header.wrap { padding-top: 32px; }
+    .header-row { display: block; }
+    .header-meta { text-align: left; margin-top: 12px; }
+    .picks { justify-content: flex-start; }
     main.wrap { padding-top: 56px; }
     section { margin-bottom: 56px; }
   }
@@ -88,11 +97,16 @@
     #sec-summary, #sec-projection, #sec-daily, #sec-hourly { grid-column: 1 / -1; }
   }
 </style></head><body>
-<header class="wrap"><h1>Copel &mdash; fatura de energia</h1><div id="sub"></div>
-  <div class="picks">
-    <label id="uc-pick" class="pick" hidden>Unidade consumidora<select id="uc"></select></label>
-    <label class="pick">Período<select id="reference"></select></label>
+<header class="wrap"><div class="header-row">
+  <div><div class="eyebrow">Painel de energia</div><h1>Fatura de energia</h1></div>
+  <div class="header-meta"><div id="sub"></div>
+    <div class="picks">
+      <label id="uc-pick" class="pick" hidden>Unidade consumidora<select id="uc"></select></label>
+      <label class="pick">Período<select id="reference"></select></label>
+    </div>
   </div>
+</div>
+<p id="period" class="note"></p>
 </header>
 <main class="wrap">
   <section id="sec-summary"><div id="sec-cards" class="cards"></div></section>
@@ -276,11 +290,8 @@ function render(unit, entry) {
   status.dataset.tooltip = "Di\u00e1rio: " + days(entry.dailyDays) + ".\n"
     + "Hor\u00e1rio: " + days(entry.hourlyDays) + ".";
   attachTooltip(status, status.dataset.tooltip);
-  $("sub").replaceChildren(
-    document.createTextNode("UC " + unit.uc + " \u00b7 " + entry.period + " \u00b7 "),
-    status,
-    document.createTextNode(" \u00b7 gerado em " + DATA.generated),
-  );
+  $("sub").textContent = "UC " + unit.uc + " \u00b7 gerado em " + DATA.generated;
+  $("period").replaceChildren(document.createTextNode(entry.period + " \u00b7 "), status);
   $("sec-cards").replaceChildren(...billStats(entry).map(item => card(item.label, item.value, item.tooltip)));
 
   $("daily-note").textContent = entry.dailyDays + " de "
@@ -316,9 +327,9 @@ function render(unit, entry) {
     projectionChart = new Chart($("projection"), {
       type: "line",
       data: { labels: entry.projection.labels, datasets: [
-        { label: "Realizado (acumulado)", data: entry.projection.real,
-          borderColor: C.accent, borderWidth: 2.5, pointRadius: 0 },
-        { label: "Proje\u00e7\u00e3o", data: entry.projection.estimated,
+        { label: "Leituras acumuladas", data: entry.projection.real,
+          borderColor: C.accent, borderWidth: 2.5, pointRadius: 2 },
+        { label: "Estimativa e proje\u00e7\u00e3o", data: entry.projection.estimated,
           borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0 }
       ] },
       options: { responsive: true, maintainAspectRatio: false,

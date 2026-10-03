@@ -68,52 +68,60 @@ def ano_anterior(monthly):
             "destaque": f"Contra {ant['label']}, o consumo diário está {pct_signed(var)}."}
 
 
-def ciclo_atual(monthly, daily):
+def ciclo_atual(monthly, daily, as_of=None):
     """Project the open cycle from the days already measured."""
+    as_of = as_of or datetime.date.today()
     fechado = next((m for m in reversed(monthly) if m["fim"]), None)
     if not fechado or not daily:
         return None
     inicio = to_date(fechado["fim"]) + datetime.timedelta(days=1)
     fim = next_month(to_date(fechado["fim"]))
+    if not inicio <= as_of <= fim:
+        return None
     dias_ciclo = (fim - inicio).days + 1
-    no_ciclo = [d for d in daily if inicio <= to_date(d["data"]) <= fim and d["kwh"] is not None]
+    no_ciclo = [d for d in daily if inicio <= to_date(d["data"]) <= as_of and d["kwh"] is not None]
     if not no_ciclo:
         return None
     ultimo = to_date(no_ciclo[-1]["data"])
-    decorridos = (ultimo - inicio).days + 1
+    decorridos = (as_of - inicio).days + 1
     medido = sum(d["kwh"] for d in no_ciclo)
     media = medido / len(no_ciclo)
     sem_medicao = decorridos - len(no_ciclo)
     restantes = dias_ciclo - decorridos
-    projecao = medido + media * (sem_medicao + restantes)
+    estimated_to_date = medido + media * sem_medicao
+    projecao = estimated_to_date + media * restantes
 
     por_data = {d["data"]: d["kwh"] for d in no_ciclo}
     labels, real, proj = [], [], []
-    acum = 0.0
+    acum, estimated_total = 0.0, 0.0
     for i in range(dias_ciclo):
         dia = inicio + datetime.timedelta(days=i)
         labels.append(dd_mm(dia.isoformat()))
-        if i < decorridos:
-            acum += por_data.get(dia.isoformat(), media)
+        reading = por_data.get(dia.isoformat())
+        if reading is not None:
+            acum += reading
             real.append(round(acum, 1))
-            proj.append(round(acum, 1) if i == decorridos - 1 else None)
         else:
             real.append(None)
-            proj.append(round(acum + media * (i - decorridos + 1), 1))
+        estimated_total += reading if reading is not None else media
+        proj.append(round(estimated_total, 1))
 
     texto = (f"Ciclo aberto de {dd_mm_yyyy(inicio.isoformat())} a {dd_mm_yyyy(fim.isoformat())} "
              f"({dias_ciclo} dias, fim estimado pela data de leitura anterior). "
              f"{num(medido)} kWh medidos em {len(no_ciclo)} dias "
-             f"({num(media, 1)} kWh/dia); faltam {restantes} dias. "
+             f"({num(media, 1)} kWh/dia), com leituras até {dd_mm_yyyy(ultimo.isoformat())}. "
+             f"Após {dd_mm_yyyy(as_of.isoformat())}, restam {restantes} dias. "
              f"Mantido esse ritmo, o ciclo fecha em ≈{num(projecao)} kWh.")
     if fechado["kwh"]:
         var = (projecao - fechado["kwh"]) / fechado["kwh"] * 100
         texto += f" Isso é {pct_signed(var)} contra {fechado['label']} ({num(fechado['kwh'])} kWh)."
     notas = []
     if sem_medicao:
-        notas.append(f"{sem_medicao} dia(s) do ciclo ainda não vieram no feed diário; "
-                     f"foram preenchidos com a média para não subestimar a projeção.")
-    precos = [m["preco"] for m in monthly if m["preco"]][-3:]
+        notas.append(f"{sem_medicao} dia(s) até {dd_mm_yyyy(as_of.isoformat())} estão sem leitura. "
+                     f"A linha tracejada usa a média nesses dias e nos dias futuros; "
+                     f"a linha contínua soma apenas as leituras publicadas, sem preencher lacunas. "
+                     f"Acumulado estimado até essa data: {num(estimated_to_date)} kWh.")
+    precos = [m["preco"] for m in monthly if m["preco"] is not None][-3:]
     faixa = None
     faixa_txt = None
     if precos:
@@ -142,7 +150,9 @@ def ciclo_atual(monthly, daily):
         "titulo": "Ciclo atual", "texto": texto, "notas": notas, "cards": cards,
         "labels": labels, "real": real, "proj": proj,
         "inicio": inicio.isoformat(), "fim": fim.isoformat(), "dias": dias_ciclo,
+        "asOf": as_of.isoformat(), "measuredThrough": ultimo.isoformat(),
         "medido": round(medido, 1), "media": round(media, 2), "restantes": restantes,
+        "estimatedToDate": round(estimated_to_date, 1),
         "semMedicao": sem_medicao, "projecao": round(projecao, 1), "faixa": faixa,
         "base": fechado["kwh"], "baseLabel": fechado["label"],
         "destaque": destaque,
@@ -154,27 +164,32 @@ def meta(ciclo):
     if not ciclo or not ciclo["base"] or not ciclo["restantes"]:
         return None
     alvo = ciclo["base"] * (1 - META_PCT / 100)
-    consumido = ciclo["medido"] + ciclo["media"] * ciclo["semMedicao"]
+    consumido = ciclo["estimatedToDate"]
     cota = (alvo - consumido) / ciclo["restantes"]
     cota_empate = (ciclo["base"] - consumido) / ciclo["restantes"]
     alvo_txt = (f"Meta: fechar o ciclo {num(META_PCT)}% abaixo de {ciclo['baseLabel']}, "
                 f"ou seja, até {num(alvo)} kWh.")
-    if cota > 0:
-        texto = (f"{alvo_txt} Com {num(consumido)} kWh já consumidos, restam "
+    balance = (f"{num(consumido)} kWh "
+               f"{'estimados' if ciclo['semMedicao'] else 'medidos'} "
+               f"até {dd_mm_yyyy(ciclo['asOf'])}")
+    if cota >= 0:
+        texto = (f"{alvo_txt} Com {balance}, restam "
                  f"{num(alvo - consumido)} kWh para {ciclo['restantes']} dias: "
-                 f"no máximo {num(cota, 1)} kWh/dia, contra os {num(ciclo['media'], 1)} "
+                 f"a partir de amanhã, no máximo {num(cota, 1)} kWh/dia, contra os {num(ciclo['media'], 1)} "
                  f"kWh/dia do ciclo até aqui.")
     else:
-        texto = (f"{alvo_txt} Já foram {num(consumido)} kWh, então a meta não é mais "
-                 f"alcançável neste ciclo. ")
+        texto = (f"{alvo_txt} Com {balance}, a meta já foi ultrapassada "
+                 f"{'nesse cenário estimado' if ciclo['semMedicao'] else 'neste ciclo'}. ")
         texto += (f"Para pelo menos não passar de {ciclo['baseLabel']} "
                   f"({num(ciclo['base'])} kWh), o teto é {num(max(cota_empate, 0), 1)} kWh/dia "
                   f"nos {ciclo['restantes']} dias restantes.")
+    allowance_label = "Cota estimada" if ciclo["semMedicao"] else "Cota"
     return {"titulo": "Meta e cota diária", "texto": texto,
             "cota": round(cota, 2), "alvo": round(alvo, 1),
-            "destaque": (f"Cota para bater a meta: {num(cota, 1)} kWh/dia nos "
-                         f"{ciclo['restantes']} dias restantes." if cota > 0 else
-                         f"A meta de -{num(META_PCT)}% já saiu do alcance neste ciclo.")}
+            "destaque": (f"{allowance_label} para bater a meta: {num(cota, 1)} kWh/dia nos "
+                         f"{ciclo['restantes']} dias após {dd_mm(ciclo['asOf'])}." if cota >= 0 else
+                         f"O acumulado {'estimado' if ciclo['semMedicao'] else 'medido'} "
+                         f"já supera a meta de -{num(META_PCT)}%.")}
 
 
 def tendencia(daily):
@@ -228,11 +243,13 @@ def perfil_semana(daily):
     if len(fds) < 4 or len(uteis) < 8:
         return None
     mf, mu = sum(fds) / len(fds), sum(uteis) / len(uteis)
+    comparison = (f", {pct_signed((mf - mu) / mu * 100)}"
+                  if mu else "; sem comparação percentual porque a média dos dias úteis é zero")
     return {
         "titulo": "Padrão semanal",
         "texto": (f"Fins de semana têm média de {num(mf, 1)} kWh/dia ({len(fds)} dias) contra "
-                  f"{num(mu, 1)} kWh/dia nos dias úteis ({len(uteis)} dias), "
-                  f"{pct_signed((mf - mu) / mu * 100)}. Com tão poucos dias, trate como "
+                  f"{num(mu, 1)} kWh/dia nos dias úteis ({len(uteis)} dias)"
+                  f"{comparison}. Com tão poucos dias, trate como "
                   f"indício e não como conclusão."),
     }
 
@@ -256,8 +273,8 @@ def custo_tendencia(monthly):
     }
 
 
-def cobertura(daily, hsum, disc, incompletos, ciclos=()):
-    hoje = datetime.date.today()
+def cobertura(daily, hsum, disc, incompletos, ciclos=(), as_of=None):
+    hoje = as_of or datetime.date.today()
     itens = []
     if daily:
         ultimo = to_date(daily[-1]["data"])

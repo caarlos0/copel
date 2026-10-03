@@ -1,0 +1,192 @@
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+test("report presentation in Chromium", { timeout: 30000 }, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "copel-report-test-"));
+  const chrome = spawn(process.argv[2], [
+    "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+    "--disable-background-networking", "--disable-component-update", "--disable-sync",
+    "--disable-extensions", "--remote-debugging-pipe",
+    `--user-data-dir=${path.join(directory, "profile")}`,
+  ], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const closed = once(chrome, "close");
+  let stderr = "";
+  chrome.stderr.on("data", data => { stderr += data; });
+  let sequence = 0, buffer = "";
+  const pending = new Map(), events = new Map();
+  chrome.stdio[4].on("data", data => {
+    buffer += data.toString();
+    let end;
+    while ((end = buffer.indexOf("\0")) >= 0) {
+      const message = JSON.parse(buffer.slice(0, end));
+      buffer = buffer.slice(end + 1);
+      if (message.id) {
+        const request = pending.get(message.id);
+        pending.delete(message.id);
+        if (message.error) request.reject(new Error(JSON.stringify(message.error)));
+        else request.resolve(message.result);
+      } else {
+        for (const handler of events.get(message.method) || []) handler(message);
+      }
+    }
+  });
+  chrome.on("close", () => {
+    for (const request of pending.values()) request.reject(new Error("Chrome closed: " + stderr));
+    pending.clear();
+  });
+  const call = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    pending.set(id, { resolve, reject });
+    chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+  });
+  t.after(async () => {
+    if (chrome.exitCode === null) await call("Browser.close");
+    await closed;
+    await fs.rm(directory, { recursive: true });
+  });
+  const { targetId } = await call("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true });
+  const cdp = (method, params) => call(method, params, sessionId);
+  const evaluate = async expression => {
+    const result = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
+    return result.result.value;
+  };
+  await cdp("Page.enable");
+  await cdp("Runtime.enable");
+  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+  const errors = [];
+  events.set("Runtime.exceptionThrown", [message => errors.push(message.params.exceptionDetails)]);
+  // Record chart configuration without a CDN dependency; Chromium exercises the
+  // real DOM, CSS, keyboard controls and tables, not Chart.js drawing.
+  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `
+    class Chart {
+      static defaults = { font: {}, plugins: { legend: { labels: {} } }, set() {} };
+      constructor(canvas, config) {
+        this.canvas = canvas; this.config = config;
+        canvas.style.width = "100%"; canvas.style.height = "100%";
+      }
+      destroy() {}
+    }
+  ` });
+  const template = await fs.readFile(path.join(__dirname, "../src/copel/report.html"), "utf8");
+  const payload = await fs.readFile(process.argv[3], "utf8");
+  const html = template.replace("__PAYLOAD__", payload)
+    .replace(/<script src="[^"]*"><\/script>/g, "").replace(/<link[^>]*>/g, "");
+  const file = path.join(directory, "report.html");
+  await fs.writeFile(file, html);
+  const loaded = new Promise(resolve => events.set("Page.loadEventFired", [resolve]));
+  await cdp("Page.navigate", { url: "file://" + file });
+  await loaded;
+  assert.deepEqual(errors, []);
+
+  await t.test("wide pairs align, narrow screens stack, and controls do not overflow", async () => {
+    for (const width of [1440, 1040, 1039, 390]) {
+      await cdp("Emulation.setDeviceMetricsOverride", {
+        width, height: 1100, deviceScaleFactor: 1, mobile: width < 500,
+      });
+      const boxes = await evaluate(`(() => {
+        const box = id => {
+          const r = document.getElementById(id).getBoundingClientRect();
+          return { x: r.x, y: r.y, bottom: r.bottom };
+        };
+        return { a: box("sec-pordia"), b: box("sec-monthly"),
+          coverage: box("sec-cobertura"), discrepancy: box("sec-disc"),
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          freshness: box("freshness"), summary: box("sec-cards"), goal: box("sec-meta"), cycle: box("sec-ciclo") };
+      })()`);
+      assert.equal(boxes.overflow, false, JSON.stringify({ width, boxes }));
+      if (width >= 1040) {
+        assert.equal(boxes.a.y, boxes.b.y, JSON.stringify({ width, boxes }));
+        assert.equal(boxes.a.bottom, boxes.b.bottom, JSON.stringify({ width, boxes }));
+        assert.equal(boxes.coverage.y, boxes.discrepancy.y);
+        assert.equal(boxes.coverage.bottom, boxes.discrepancy.bottom);
+      } else {
+        assert.equal(boxes.a.x, boxes.b.x);
+        assert.ok(boxes.a.bottom <= boxes.b.y);
+      }
+      assert.ok(boxes.freshness.y < boxes.summary.y);
+      assert.ok(boxes.goal.y < boxes.cycle.y);
+    }
+  });
+
+  await t.test("charts have accessible names and keyboard-operated data tables", async () => {
+    assert.equal(await evaluate(`charts.every(c =>
+      c.canvas.getAttribute("role") === "img" && c.canvas.getAttribute("aria-label") &&
+      document.getElementById(c.canvas.getAttribute("aria-details")))`), true);
+    await evaluate(`globalThis.tableOpened = new Promise(resolve =>
+      document.getElementById("daily-dados").addEventListener("toggle", () => resolve(true), {once:true}));
+      document.querySelector("#daily-dados > summary").focus(); true`);
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    assert.equal(await evaluate('document.getElementById("daily-dados").open'), true,
+      await evaluate('JSON.stringify({focused:document.activeElement.outerHTML,hasFocus:document.hasFocus()})'));
+    await evaluate("tableOpened");
+    const rows = await evaluate(`[...document.querySelectorAll("#daily-dados tbody tr")]
+      .map(row => [...row.children].map(cell => cell.textContent))`);
+    assert.deepEqual(rows.find(row => row[0] === "02/10/2026"), ["02/10/2026", "Não informado"]);
+    assert.deepEqual(rows.find(row => row[0] === "03/10/2026"), ["03/10/2026", "0,00"]);
+    assert.equal(await evaluate('Chart.defaults.locale'), "pt-BR");
+    const price = await evaluate(`(async () => {
+      const details = document.getElementById("preco-dados");
+      const opened = new Promise(resolve => details.addEventListener("toggle", resolve, {once:true}));
+      details.open = true; await opened;
+      return [...details.querySelectorAll("tbody td")].map(cell => cell.textContent);
+    })()`);
+    assert.deepEqual(price, ["1,0000", "1,2506"]);
+  });
+
+  await t.test("essential chart marks meet non-text contrast", async () => {
+    const colors = await evaluate("[C.muted, C.faint, C.accent]");
+    for (const color of colors) {
+      const rgb = color.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+      const luminance = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+      assert.ok(1.05 / (luminance + .05) >= 3, color + " has insufficient contrast on white");
+    }
+  });
+
+  await t.test("waterfalls retain signed effects in charts, tooltips and tables", async () => {
+    for (const values of [[100, -40, 60], [-20, -30, -50], [-100, 50, -50]]) {
+      const result = await evaluate(`(async () => {
+        const unit = structuredClone(DATA.ucs[0]);
+        unit.billChange.valores = ${JSON.stringify(values)};
+        render(unit);
+        const c = charts.find(c => c.canvas.id === "conta").config;
+        const details = document.getElementById("conta-dados");
+        const opened = new Promise(resolve => details.addEventListener("toggle", resolve, {once:true}));
+        details.open = true; await opened;
+        return { bars: c.data.datasets[0].data,
+          tooltip: c.options.plugins.tooltip.callbacks.label({dataIndex:1,raw:c.data.datasets[0].data[1]}),
+          cells: [...details.querySelectorAll("tbody td")].map(e => e.textContent) };
+      })()`);
+      assert.deepEqual(result.bars, [[0, values[0]], [values[0], values[0] + values[1]], [0, values[2]]]);
+      assert.match(result.tooltip, values[1] >= 0 ? /\+R\$/ : /−R\$/);
+      assert.deepEqual(result.cells, values.map(v => v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })));
+    }
+  });
+
+  await t.test("UC switches remove stale tables and keep genuine zero metrics visible", async () => {
+    await evaluate(`globalThis.changed = new Promise(resolve => window.addEventListener("hashchange", () => resolve(true), {once:true}));
+      const picker = document.getElementById("uc");
+      picker.value = "222222"; picker.dispatchEvent(new Event("change")); true`);
+    await evaluate("changed");
+    const state = await evaluate(`({
+      charts: charts.map(c => c.canvas.id).sort(),
+      tables: document.querySelectorAll("table").length,
+      details: document.querySelectorAll(".chart-data").length,
+      priceHidden: document.getElementById("pordia-preco-wrap").hidden,
+      hourlyHidden: document.getElementById("sec-hora").hidden,
+      goalHidden: document.getElementById("sec-meta").hidden,
+      monthly: charts.find(c => c.canvas.id === "monthly").config.data.datasets[0].data
+    })`);
+    assert.deepEqual(state, { charts: ["monthly", "monthly-cost", "pordia"], tables: 0,
+      details: 3, priceHidden: true, hourlyHidden: true, goalHidden: true, monthly: [0] });
+    assert.deepEqual(errors, []);
+  });
+});

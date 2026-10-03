@@ -94,20 +94,30 @@ internet access. It is an analysis, not just charts:
 
 - **Data confidence first** — how stale each feed is, gaps in the daily series,
   and how far the hourly feed diverges from the daily totals (on complete days).
+  Reading cutoffs are visible beside the header, separately from the HTML's
+  generation time. Detailed source limitations can be expanded near the top.
 - **Why the bill changed** — the change in the latest invoice split into a
   consumption effect and an effective-cost-per-kWh effect (invoice ÷ kWh, which
   includes taxes, charges and any solar/GD credits, so it is *not* the tariff).
 - **Current cycle projection** — kWh measured so far, projected close, and a
-  rough invoice range from recent effective costs.
+  rough invoice range from recent effective costs. The solid line sums only
+  published readings; the dashed line includes estimates for missing days and
+  the projected remainder. Expired inferred cycles are not shown as current.
 - **Goal and daily allowance** — the kWh/day budget needed to finish the cycle
-  below target (`META_REDUCAO_PCT`, default 10%).
+  below target (`META_REDUCAO_PCT`, default 10%), shown in the headline cards.
+  Remaining days are counted after the report date, not after the last reading,
+  so the allowance applies from the following day. Unreported elapsed days are
+  explicitly estimated using the observed daily average.
 - **Trends and outliers** — last 7 days vs the 7 before, same cycle last year,
   weekday/weekend split, days above the IQR fence, effective cost over 12 months.
 - Charts for normalized consumption (kWh/day), monthly usage & cost, daily usage,
   hourly profile and series, and the daily-vs-hourly discrepancy.
 
 Monthly comparisons are normalized to **kWh/day** using the billing dates, so
-longer cycles don't look like worse habits. Sections with no data are omitted.
+longer cycles don't look like worse habits. Missing days and hours retain their
+calendar positions as gaps, and genuine zeros remain zero. Sections with no
+data are omitted. Every chart has an accessible name and an expandable,
+keyboard-accessible table of its plotted values, with pt-BR number formatting.
 
 `bill` reads the same database and writes `copel-bill.html`. It embeds every
 stored bill and provides selectors for the reference month/year and, when
@@ -125,9 +135,15 @@ directly in the browser, without opening the print dialog. The PDF has its own
 A4 layout, selectable text, vector charts, tariff-flag details, and numbered
 pages. It does not capture the browser viewport or split charts across pages.
 
-The layout is a single column up to 1040px and two columns above it, where the
-report widens to 1160px. Sections sharing a row are always the same height:
-each one grows its chart into the spare space rather than leaving a gap.
+Below 1040px the layout is a single column. At 1040px and above the report
+widens to 1160px and pairs related charts in two columns, keeping the overview,
+goal and narrative sections full width. Sections sharing a row are the same
+height: each one grows its chart into the spare space rather than leaving a gap.
+
+Report regression tests include native Chromium layout, keyboard, table, and
+UC-switching checks when Chrome/Chromium and Node are installed. These checks
+record chart configuration without fetching CDN assets; visual verification
+with real Chart.js remains part of the report-design runbook in `AGENTS.md`.
 
 ### Multiple consumer units (UCs)
 

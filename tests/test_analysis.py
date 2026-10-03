@@ -5,6 +5,7 @@ import itertools
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from copel import analysis, config, db, report
 
@@ -93,7 +94,7 @@ class NextBillEstimateTest(unittest.TestCase):
                 (UC, f"2026-10-{day:02d}", 10.0))
 
     def test_summary_surfaces_the_projected_invoice_range(self):
-        payload = report.report_uc(self.con, UC)
+        payload = report.report_uc(self.con, UC, as_of=datetime.date(2026, 10, 5))
         self.assertEqual(payload["cycle"]["projecao"], 300.0)
         self.assertEqual(payload["cycle"]["faixa"], [300.0, 360.0])
         self.assertEqual(payload["summary"][0]["label"], "Ciclo atual")
@@ -105,7 +106,7 @@ class NextBillEstimateTest(unittest.TestCase):
 
     def test_usage_projection_remains_when_invoice_history_has_no_value(self):
         self.con.execute("UPDATE consumo SET valor_fatura = NULL")
-        payload = report.report_uc(self.con, UC)
+        payload = report.report_uc(self.con, UC, as_of=datetime.date(2026, 10, 5))
         self.assertIsNone(payload["cycle"]["faixa"])
         current = next(c for c in payload["summary"] if c["label"] == "Ciclo atual")
         self.assertEqual(current, {
@@ -113,6 +114,61 @@ class NextBillEstimateTest(unittest.TestCase):
             "value": "≈300 kWh",
             "note": "projeção",
         })
+
+
+class CurrentCycleTest(unittest.TestCase):
+    def setUp(self):
+        self.monthly = [{"label": "09/2026", "fim": "2026-09-30",
+                         "kwh": 300, "preco": 1}]
+        self.today = datetime.date(2026, 10, 3)
+        goal = mock.patch.object(analysis, "META_PCT", 10)
+        goal.start()
+        self.addCleanup(goal.stop)
+
+    def test_lagged_readings_use_calendar_time_for_the_allowance(self):
+        cycle = analysis.ciclo_atual(
+            self.monthly, [{"data": "2026-10-01", "kwh": 10}], self.today)
+        self.assertEqual(cycle["restantes"], 27)
+        self.assertEqual(cycle["semMedicao"], 2)
+        self.assertEqual(cycle["estimatedToDate"], 30)
+        self.assertEqual(cycle["measuredThrough"], "2026-10-01")
+        self.assertIn("leituras até 01/10/2026", cycle["texto"])
+        self.assertEqual(analysis.meta(cycle)["cota"], 8.89)
+        self.assertIn("estimados até 03/10/2026", analysis.meta(cycle)["texto"])
+
+    def test_expired_and_not_yet_started_cycles_are_not_current(self):
+        daily = [{"data": "2026-10-01", "kwh": 10}]
+        for today in (datetime.date(2026, 9, 30), datetime.date(2026, 10, 31)):
+            with self.subTest(today=today):
+                self.assertIsNone(analysis.ciclo_atual(self.monthly, daily, today))
+
+    def test_last_cycle_day_has_no_forward_allowance(self):
+        cycle = analysis.ciclo_atual(
+            self.monthly, [{"data": "2026-10-30", "kwh": 10}],
+            datetime.date(2026, 10, 30))
+        self.assertEqual(cycle["restantes"], 0)
+        self.assertIsNone(analysis.meta(cycle))
+
+    def test_missing_readings_are_not_in_the_measured_accumulation(self):
+        cycle = analysis.ciclo_atual(self.monthly, [
+            {"data": "2026-10-01", "kwh": 10},
+            {"data": "2026-10-03", "kwh": 10},
+        ], self.today)
+        self.assertEqual(cycle["medido"], 20)
+        self.assertEqual(cycle["real"][:4], [10, None, 20, None])
+        self.assertEqual(cycle["proj"][:4], [10, 20, 30, 40])
+        self.assertEqual(cycle["estimatedToDate"], 30)
+
+    def test_reported_zero_remains_measured_and_future_rows_are_excluded(self):
+        cycle = analysis.ciclo_atual(self.monthly, [
+            {"data": "2026-10-01", "kwh": 0},
+            {"data": "2026-10-02", "kwh": 10},
+            {"data": "2026-10-03", "kwh": 20},
+            {"data": "2026-10-04", "kwh": 900},
+        ], self.today)
+        self.assertEqual(cycle["real"][:4], [0, 10, 30, None])
+        self.assertEqual(cycle["projecao"], 300)
+        self.assertEqual(cycle["semMedicao"], 0)
 
 
 if __name__ == "__main__":

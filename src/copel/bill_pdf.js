@@ -103,7 +103,7 @@ function buildBillPDF(unit, entry, generated, stats) {
     });
     pdf.setLineDashPattern([], 0);
     y = top + plotHeight + 9;
-    if (!bars) paragraph("Linha contínua: acumulado até a última leitura. Tracejada: projeção.", 7);
+    if (!bars) paragraph("Linha contínua: leituras acumuladas, sem preencher lacunas. Tracejada: estimativa e projeção.", 7);
   }
 
   text("Copel", margin, y, 21, ink, true);

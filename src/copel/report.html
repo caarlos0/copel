@@ -33,6 +33,9 @@
   h1 { margin: 0; font-size: 25px; line-height: 1.2; font-weight: 700; letter-spacing: -.03em; }
   .header-meta { text-align: right; }
   #sub { color: var(--ink-3); font-size: 11.5px; }
+  #period { margin: 16px 0 4px; }
+  #freshness { margin: 0; }
+  #freshness.stale { color: var(--ink-2); font-weight: 700; }
   #uc-pick { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px;
              color: var(--ink-3); font-size: 11.5px; }
   #uc-pick select { font: inherit; color: var(--ink); background: var(--surface);
@@ -62,14 +65,26 @@
   .chart { position: relative; height: 290px; background: var(--surface);
            border: 1px solid var(--border); border-radius: var(--radius); padding: 18px;
            box-shadow: none; }
-  .chart + .chart { margin-top: 12px; }
+  .chart-block + .chart-block { margin-top: 24px; }
+  .chart-heading { color: var(--ink-2); font-size: 12px; margin: 0 0 8px; }
   #sec-daily .chart { height: 360px; }
 
-  #confianca { background: var(--surface); border: 1px solid var(--border);
-               border-radius: var(--radius); padding: 18px 22px; }
+  #confianca { padding-top: 8px; }
   #confianca ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 11.5px; }
   #confianca li { margin: 8px 0; }
   #confianca li::marker { color: var(--accent); }
+  summary { cursor: pointer; color: var(--accent); }
+  summary:focus-visible, a:focus-visible, select:focus-visible, .table-scroll:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 4px;
+  }
+  #sec-confianca .note { margin: 8px 0 0; }
+  .chart-data { margin-top: 8px; font-size: 11.5px; }
+  .table-scroll { overflow-x: auto; max-height: 320px; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; font-weight: 700; margin-bottom: 8px; }
+  th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  thead { position: sticky; top: 0; background: var(--surface); }
 
   #destaques { display: grid; gap: 12px; background: var(--surface);
                border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
@@ -114,41 +129,50 @@
 
   @media screen and (min-width: 1040px) {
     .wrap { max-width: 1160px; }
-    main { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
-           gap: 28px 24px; align-items: stretch; }
+    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; }
     section { margin: 0; min-width: 0; }
-    #sec-cards, #sec-destaques, #sec-conta, #sec-ciclo, #sec-meta, #sec-daily,
-    #sec-hora, #sec-disc, #sec-confianca { grid-column: 1 / -1; }
-    #sec-analise { grid-column: span 4; }
-    #sec-pordia { grid-column: span 8; }
-    #sec-monthly, #sec-cobertura { grid-column: span 6; }
-    #sec-analise, #sec-pordia, #sec-monthly, #sec-cobertura {
-      display: flex; flex-direction: column;
-    }
-    #sec-pordia .chart, #sec-monthly .chart, #sec-cobertura .chart { flex: 1; min-height: 290px; }
-    #sec-cards.cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    #sec-cards, #sec-destaques, #sec-confianca, #sec-meta, #sec-ciclo, #sec-conta,
+    #sec-analise, #sec-daily, #sec-hora { grid-column: 1 / -1; }
+    #sec-cards.cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
     #destaques { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #confianca ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; }
-    #sec-hora .chart + .chart { margin-top: 0; }
-    #sec-hora .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #analise { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    #analise p { margin-bottom: 0; }
+    #sec-pordia, #sec-monthly, #sec-cobertura, #sec-disc, .chart-block {
+      display: flex; flex-direction: column;
+    }
+    .chart-block { flex: 1; }
+    .chart-block .chart, #sec-cobertura > .chart, #sec-disc > .chart { flex: 1; min-height: 290px; }
+    #sec-hora .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    #sec-hora .chart-block + .chart-block { margin-top: 0; }
   }
 </style></head><body>
 <header class="wrap"><div class="header-row">
   <div><div class="eyebrow">Painel de energia</div><h1>Consumo e fatura</h1></div>
   <div class="header-meta"><div id="sub"></div>
     <label id="uc-pick" hidden>Unidade consumidora<select id="uc"></select></label></div>
-</div></header>
+</div>
+<p id="period" class="note"></p>
+<p id="freshness" class="note" role="status"></p>
+</header>
 <main class="wrap">
   <section id="sec-cards" class="cards" aria-label="Resumo"></section>
   <section id="sec-destaques"><h2>O que importa agora</h2><div id="destaques"></div></section>
+
+  <section id="sec-confianca"><details>
+    <summary>Qualidade dos dados e limitações</summary>
+    <p class="note">Fonte: dados da Copel armazenados localmente. Os kWh representam
+      energia importada da rede, não o consumo total de uma instalação com geração própria.</p>
+    <div id="confianca"></div>
+  </details></section>
+
+  <section id="sec-meta"><h2 id="meta-titulo"></h2><p id="meta-texto"></p></section>
 
   <section id="sec-ciclo" class="feature"><h2 id="ciclo-titulo"></h2>
     <p id="ciclo-texto"></p>
     <div class="cards" id="ciclo-cards" style="margin-bottom:12px"></div>
     <div id="ciclo-notas"></div>
     <div class="chart"><canvas id="ciclo"></canvas></div></section>
-
-  <section id="sec-meta"><h2 id="meta-titulo"></h2><p id="meta-texto"></p></section>
 
   <section id="sec-conta" class="feature"><h2 id="conta-titulo"></h2>
     <p id="conta-texto"></p><div id="conta-notas"></div>
@@ -157,12 +181,26 @@
   <section id="sec-analise"><h2>Análise</h2><div id="analise"></div></section>
 
   <section id="sec-pordia"><h2>Consumo normalizado e custo efetivo</h2>
-    <p class="note">kWh por dia de ciclo (remove o efeito de ciclos mais longos ou mais curtos)
-      e o valor da fatura dividido pelo consumo.</p>
-    <div class="chart"><canvas id="pordia"></canvas></div></section>
+    <p class="note">Consumo dividido pelos dias do ciclo; custo efetivo = fatura ÷ kWh.</p>
+    <div class="chart-block" id="pordia-kwh-wrap">
+      <h3 class="chart-heading">Consumo diário médio por ciclo</h3>
+      <div class="chart"><canvas id="pordia"></canvas></div>
+    </div>
+    <div class="chart-block" id="pordia-preco-wrap">
+      <h3 class="chart-heading">Custo efetivo por ciclo</h3>
+      <div class="chart"><canvas id="preco"></canvas></div>
+    </div></section>
 
   <section id="sec-monthly"><h2>Consumo mensal e valor da fatura</h2>
-    <div class="chart"><canvas id="monthly"></canvas></div></section>
+    <p class="note">Totais de energia importada e valores cobrados, por ciclo de faturamento.</p>
+    <div class="chart-block" id="monthly-kwh-wrap">
+      <h3 class="chart-heading">Consumo faturado</h3>
+      <div class="chart"><canvas id="monthly"></canvas></div>
+    </div>
+    <div class="chart-block" id="monthly-cost-wrap">
+      <h3 class="chart-heading">Valor da fatura</h3>
+      <div class="chart"><canvas id="monthly-cost"></canvas></div>
+    </div></section>
 
   <section id="sec-cobertura"><h2>Série diária vs fatura</h2>
     <p class="note">Soma dos dias que a Copel publicou em cada ciclo, contra o total
@@ -170,7 +208,13 @@
       entre si, use o consumo mensal, que vem da fatura.</p>
     <div class="chart"><canvas id="cobertura"></canvas></div></section>
 
+  <section id="sec-disc"><h2>Diário vs horário (divergência)</h2>
+    <p class="note">Total do feed diário contra a soma do feed horário no mesmo dia, só em
+      dias com o feed horário completo.</p>
+    <div class="chart"><canvas id="disc"></canvas></div></section>
+
   <section id="sec-daily"><h2>Consumo diário</h2>
+    <p class="note">Dias sem leitura mantêm seu lugar no calendário e aparecem como lacunas, não como zero.</p>
     <div class="chart"><canvas id="daily"></canvas></div></section>
 
   <section id="sec-hora"><h2>Consumo por hora (exploratório)</h2>
@@ -178,16 +222,16 @@
       consumo ao longo do dia, não para contabilizar kWh. Horas que o feed não publicou
       aparecem como lacuna.</p>
     <div class="charts">
-      <div class="chart"><canvas id="hprofile"></canvas></div>
-      <div class="chart"><canvas id="hseries"></canvas></div>
+      <div class="chart-block">
+        <h3 class="chart-heading">Perfil médio por hora do dia</h3>
+        <div class="chart"><canvas id="hprofile"></canvas></div>
+      </div>
+      <div class="chart-block">
+        <h3 class="chart-heading">Série horária</h3>
+        <div class="chart"><canvas id="hseries"></canvas></div>
+      </div>
     </div></section>
 
-  <section id="sec-disc"><h2>Diário vs horário (divergência)</h2>
-    <p class="note">Total do feed diário contra a soma do feed horário no mesmo dia, só em
-      dias com o feed horário completo.</p>
-    <div class="chart"><canvas id="disc"></canvas></div></section>
-
-  <section id="sec-confianca"><h2>Qualidade dos dados</h2><div id="confianca"></div></section>
 </main>
 <footer class="wrap">
   <a href="https://github.com/caarlos0/copel">github.com/caarlos0/copel</a>
@@ -199,9 +243,12 @@ const $ = id => document.getElementById(id);
 const show = (id, on) => { const e = $(id); if (e) e.hidden = !on; };
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
 const fmt = (v, d = 0) => v == null ? "-" : v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const signedMoney = v => (v >= 0 ? "+" : "−") + "R$ " + fmt(Math.abs(v), 2);
+const dateLabel = value => value.split("-").reverse().join("/");
 const notas = (host, arr) => (arr || []).forEach(t => $(host).appendChild(el("p", "note", t)));
 
-const C = { ink: "#0f172a", ink2: "#475569", muted: "#94a3b8", faint: "#cbd5e1",
+// Essential comparison marks: 7.6:1 (muted) and 4.8:1 (faint) on white.
+const C = { ink: "#0f172a", ink2: "#475569", muted: "#475569", faint: "#64748b",
   grid: "#eef0f4", accent: "#0e7490" };
 /* cool ocean gradient, deep blue into teal - the one accent, used for data only */
 const ocean = c => {
@@ -215,6 +262,7 @@ const ocean = c => {
 Chart.defaults.color = C.ink2;
 Chart.defaults.font.family = '"JetBrains Mono", monospace';
 Chart.defaults.font.size = 11;
+Chart.defaults.locale = "pt-BR";
 Chart.defaults.borderColor = C.grid;
 Chart.defaults.plugins.legend.labels.boxWidth = 10;
 Chart.defaults.plugins.legend.labels.boxHeight = 10;
@@ -229,15 +277,70 @@ const base = { responsive: true, maintainAspectRatio: false,
     bodyFont: { family: '"JetBrains Mono", monospace' },
     callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
 let charts = [];
-const chart = (id, cfg) => charts.push(new Chart($(id), cfg));
+function chart(id, cfg, { labels = cfg.data.labels, precision = 2 } = {}) {
+  const canvas = $(id);
+  const title = (canvas.closest(".chart-block")?.querySelector("h3")
+    || canvas.closest("section").querySelector("h2")).textContent;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", title + ". Valores disponíveis na tabela a seguir.");
+  canvas.setAttribute("aria-details", id + "-dados");
+  cfg.options = { ...cfg.options, plugins: { ...cfg.options?.plugins,
+    legend: { display: cfg.data.datasets.length > 1, ...cfg.options?.plugins?.legend } } };
+  charts.push(new Chart(canvas, cfg));
+
+  const details = el("details", "chart-data");
+  details.id = id + "-dados";
+  const summary = el("summary", null, "Ver dados em tabela");
+  summary.setAttribute("aria-label", "Ver dados em tabela: " + title);
+  details.appendChild(summary);
+  canvas.parentElement.after(details);
+  details.addEventListener("toggle", () => {
+    if (!details.open || details.querySelector("table")) return;
+    const scroll = el("div", "table-scroll");
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-labelledby", id + "-legenda");
+    const table = el("table");
+    const caption = el("caption", null, title);
+    caption.id = id + "-legenda";
+    table.appendChild(caption);
+    const head = el("thead"), headings = el("tr");
+    ["Período", ...cfg.data.datasets.map(d => d.label)].forEach(label => {
+      const th = el("th", null, label);
+      th.scope = "col";
+      headings.appendChild(th);
+    });
+    head.appendChild(headings);
+    table.appendChild(head);
+    const body = el("tbody");
+    labels.forEach((label, i) => {
+      const tr = el("tr"), th = el("th", null, label);
+      th.scope = "row";
+      tr.appendChild(th);
+      cfg.data.datasets.forEach(dataset => {
+        const value = dataset.data[i];
+        tr.appendChild(el("td", null, value == null ? "Não informado"
+          : fmt(Array.isArray(value) ? value[1] - value[0] : value, precision)));
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    scroll.appendChild(table);
+    details.appendChild(scroll);
+  });
+}
 
 function render(U) {
   charts.forEach(ch => ch.destroy());
   charts = [];
+  document.querySelectorAll(".chart-data").forEach(e => e.remove());
   ["confianca", "destaques", "sec-cards", "conta-notas", "ciclo-cards", "ciclo-notas", "analise"]
     .forEach(id => $(id).replaceChildren());
 
   $("sub").textContent = "UC " + U.uc + " \u00b7 gerado em " + DATA.generated;
+  $("period").textContent = U.period;
+  $("freshness").textContent = U.freshness;
+  $("freshness").classList.toggle("stale", U.stale);
 
   const ul = el("ul");
   U.coverage.forEach(t => ul.appendChild(el("li", null, t)));
@@ -259,10 +362,24 @@ function render(U) {
     $("conta-titulo").textContent = U.billChange.titulo;
     $("conta-texto").textContent = U.billChange.texto;
     notas("conta-notas", U.billChange.notas);
+    let acumulado = 0;
+    const waterfall = U.billChange.valores.slice(0, 2).map(valor => {
+      const inicio = acumulado;
+      acumulado += valor;
+      return [inicio, acumulado];
+    });
+    waterfall.push([0, U.billChange.valores[2]]);
     chart("conta", { type: "bar", data: { labels: U.billChange.labels, datasets: [{
-      label: "R$", data: U.billChange.valores,
+      label: "R$", data: waterfall, borderSkipped: false,
       backgroundColor: c => c.dataIndex === 2 ? C.ink : (c.dataIndex === 1 ? C.muted : ocean(c)) }] },
-      options: { ...base, plugins: { ...base.plugins, legend: { display: false } } } });
+      options: { ...base, scales: { y: { title: { display: true, text: "R$" } } },
+        plugins: { ...base.plugins, legend: { display: false },
+          tooltip: { ...base.plugins.tooltip, callbacks: {
+            label: c => {
+              const valor = c.dataIndex === 2 ? c.raw[1] : c.raw[1] - c.raw[0];
+              return (c.dataIndex === 2 ? "Variação total: " : "Efeito: ") + signedMoney(valor);
+            }
+          } } } } });
   }
 
   show("sec-ciclo", !!U.cycle);
@@ -278,13 +395,13 @@ function render(U) {
     });
     notas("ciclo-notas", U.cycle.notas);
     const ds = [
-      { label: "Realizado (acumulado)", data: U.cycle.real, borderColor: C.accent, borderWidth: 2.5, pointRadius: 0, tension: .25 },
-      { label: "Projeção", data: U.cycle.proj, borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0, tension: .25 },
+      { label: "Leituras acumuladas (kWh)", data: U.cycle.real, borderColor: C.accent, borderWidth: 2.5, pointRadius: 2 },
+      { label: "Estimativa e projeção (kWh)", data: U.cycle.proj, borderColor: C.ink2, borderWidth: 2, borderDash: [5, 4], pointRadius: 0 },
     ];
-    if (U.goal) ds.push({ label: "Meta", data: U.cycle.labels.map((_, i) => +(U.goal.alvo * (i + 1) / U.cycle.dias).toFixed(1)),
+    if (U.goal) ds.push({ label: "Meta (kWh)", data: U.cycle.labels.map((_, i) => +(U.goal.alvo * (i + 1) / U.cycle.dias).toFixed(1)),
       borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
     chart("ciclo", { type: "line", data: { labels: U.cycle.labels, datasets: ds },
-      options: { ...base, spanGaps: false, scales: { y: { title: { display: true, text: "kWh acumulados" } } } } });
+      options: { ...base, spanGaps: false, scales: { y: { beginAtZero: true, title: { display: true, text: "kWh acumulados" } } } } });
   }
 
   show("sec-meta", !!U.goal);
@@ -292,26 +409,45 @@ function render(U) {
 
   show("sec-analise", U.insights.length > 0);
   U.insights.forEach(i => {
-    $("analise").appendChild(el("h3", null, i.titulo));
-    $("analise").appendChild(el("p", null, i.texto));
+    const item = el("div");
+    item.appendChild(el("h3", null, i.titulo));
+    item.appendChild(el("p", null, i.texto));
+    $("analise").appendChild(item);
   });
 
-  show("sec-pordia", U.monthly.some(m => m.kwhDia != null));
-  if (U.monthly.some(m => m.kwhDia != null)) {
-    chart("pordia", { data: { labels: U.monthly.map(m => m.curto), datasets: [
-      { type: "bar", label: "kWh/dia", data: U.monthly.map(m => m.kwhDia), backgroundColor: ocean, yAxisID: "y" },
-      { type: "line", label: "R$/kWh", data: U.monthly.map(m => m.preco), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
-      options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh/dia" } },
-      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$/kWh" } } } } });
+  const hasKwhDia = U.monthly.some(m => m.kwhDia != null);
+  const hasPreco = U.monthly.some(m => m.preco != null);
+  show("sec-pordia", hasKwhDia || hasPreco);
+  show("pordia-kwh-wrap", hasKwhDia);
+  show("pordia-preco-wrap", hasPreco);
+  if (hasKwhDia) {
+    chart("pordia", { type: "bar", data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { label: "kWh/dia", data: U.monthly.map(m => m.kwhDia), backgroundColor: ocean }] },
+      options: { ...base, scales: { y: { beginAtZero: true, title: { display: true, text: "kWh/dia" } } } } });
+  }
+  if (hasPreco) {
+    chart("preco", { type: "line", data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { label: "R$/kWh", data: U.monthly.map(m => m.preco), borderColor: C.accent,
+        borderWidth: 2, pointRadius: 2, tension: .25 } ] },
+      options: { ...base, scales: { y: { title: { display: true, text: "R$/kWh" } } } } },
+      { precision: 4 });
   }
 
-  show("sec-monthly", U.monthly.length > 0);
-  if (U.monthly.length) {
-    chart("monthly", { data: { labels: U.monthly.map(m => m.curto), datasets: [
-      { type: "bar", label: "kWh", data: U.monthly.map(m => m.kwh), backgroundColor: ocean, yAxisID: "y" },
-      { type: "line", label: "R$", data: U.monthly.map(m => m.cost), borderColor: C.muted, borderWidth: 2, pointRadius: 0, yAxisID: "y1", tension: .25 } ] },
-      options: { ...base, scales: { y: { position: "left", title: { display: true, text: "kWh" } },
-      y1: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R$" } } } } });
+  const hasMonthlyKwh = U.monthly.some(m => m.kwh != null);
+  const hasMonthlyCost = U.monthly.some(m => m.cost != null);
+  show("sec-monthly", hasMonthlyKwh || hasMonthlyCost);
+  show("monthly-kwh-wrap", hasMonthlyKwh);
+  show("monthly-cost-wrap", hasMonthlyCost);
+  if (hasMonthlyKwh) {
+    chart("monthly", { type: "bar", data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { label: "kWh", data: U.monthly.map(m => m.kwh), backgroundColor: ocean }] },
+      options: { ...base, scales: { y: { beginAtZero: true, title: { display: true, text: "kWh" } } } } });
+  }
+  if (hasMonthlyCost) {
+    chart("monthly-cost", { type: "line", data: { labels: U.monthly.map(m => m.curto), datasets: [
+      { label: "R$", data: U.monthly.map(m => m.cost), borderColor: C.accent,
+        borderWidth: 2, pointRadius: 2, tension: .25 } ] },
+      options: { ...base, scales: { y: { beginAtZero: true, title: { display: true, text: "R$" } } } } });
   }
 
   show("sec-daily", U.daily.length > 0);
@@ -321,17 +457,18 @@ function render(U) {
       backgroundColor: c => { const d = U.daily[c.dataIndex];
         return dstats && d && d.kwh > dstats.limite ? C.ink : ocean(c); } }];
     if (dstats) dds.push(
-      { type: "line", label: "mediana", data: U.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
-      { type: "line", label: "limite de dia atípico", data: U.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
-    chart("daily", { data: { labels: U.daily.map(d => d.label), datasets: dds }, options: base });
+      { type: "line", label: "mediana (kWh)", data: U.daily.map(() => dstats.mediana), borderColor: C.muted, borderWidth: 2, borderDash: [4, 4], pointRadius: 0 },
+      { type: "line", label: "limite de dia atípico (kWh)", data: U.daily.map(() => dstats.limite), borderColor: C.faint, borderWidth: 2, borderDash: [2, 4], pointRadius: 0 });
+    chart("daily", { data: { labels: U.daily.map(d => d.label), datasets: dds }, options: base },
+      { labels: U.daily.map(d => dateLabel(d.data)) });
   }
 
   show("sec-cobertura", (U.cycleCoverage || []).length > 0);
   if ((U.cycleCoverage || []).length) {
     const cc = U.cycleCoverage;
     chart("cobertura", { type: "bar", data: { labels: cc.map(c => c.curto), datasets: [
-      { label: "soma da série diária", data: cc.map(c => c.kwh_armazenado), backgroundColor: ocean },
-      { label: "total faturado", data: cc.map(c => c.kwh_faturado), backgroundColor: C.faint } ] },
+      { label: "soma da série diária (kWh)", data: cc.map(c => c.kwh_armazenado), backgroundColor: ocean },
+      { label: "total faturado (kWh)", data: cc.map(c => c.kwh_faturado), backgroundColor: C.faint } ] },
       options: { ...base, plugins: { ...base.plugins,
         tooltip: { ...base.plugins.tooltip, callbacks: { ...base.plugins.tooltip.callbacks,
           afterBody: i => { const c = cc[i[0].dataIndex];
@@ -340,20 +477,22 @@ function render(U) {
         } } } } });
   }
 
-  show("sec-hora", U.hourlyProfile.some(v => v > 0));
-  if (U.hourlyProfile.some(v => v > 0)) {
+  show("sec-hora", U.hourlyProfile.some(v => v != null));
+  if (U.hourlyProfile.some(v => v != null)) {
     chart("hprofile", { type: "bar", data: { labels: [...Array(24).keys()].map(h => h + "h"),
-      datasets: [{ label: "média kWh por hora do dia", data: U.hourlyProfile, backgroundColor: ocean }] }, options: base });
+      datasets: [{ label: "média kWh por hora do dia", data: U.hourlyProfile, backgroundColor: ocean }] }, options: base },
+      { precision: 3 });
     chart("hseries", { type: "line", data: { labels: U.hourlySeries.map(p => p.t),
       datasets: [{ label: "kWh", data: U.hourlySeries.map(p => p.kwh), borderColor: C.accent, pointRadius: 0, borderWidth: 1.25 }] },
-      options: { ...base, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
+      options: { ...base, spanGaps: false, scales: { x: { ticks: { maxTicksLimit: 5 } } } } });
   }
 
   show("sec-disc", U.discrepancy.length > 0);
   if (U.discrepancy.length) {
     chart("disc", { type: "bar", data: { labels: U.discrepancy.map(d => d.label), datasets: [
-      { label: "diário", data: U.discrepancy.map(d => d.daily), backgroundColor: ocean },
-      { label: "soma do horário", data: U.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base });
+      { label: "diário (kWh)", data: U.discrepancy.map(d => d.daily), backgroundColor: ocean },
+      { label: "soma do horário (kWh)", data: U.discrepancy.map(d => d.hourly), backgroundColor: C.faint } ] }, options: base },
+      { labels: U.discrepancy.map(d => dateLabel(d.data)) });
   }
 }
 

@@ -1,6 +1,7 @@
 """Tests for the monthly bill payload and command."""
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -16,6 +17,12 @@ from copel import bill, cli, config, db
 UC = "111111"
 
 
+class FixedDate(datetime.date):
+    @classmethod
+    def today(cls):
+        return cls(2026, 1, 20)
+
+
 class FakeCopel:
     _uc = UC
 
@@ -29,6 +36,9 @@ def run(fn, *args):
 
 class BillTest(unittest.TestCase):
     def setUp(self):
+        clock = mock.patch("copel.analysis.datetime.date", FixedDate)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         old = config.DB_PATH
@@ -92,12 +102,19 @@ class BillTest(unittest.TestCase):
                          if card["label"] == "Fatura estimada")
         self.assertEqual(estimated["value"], "≈R$ 2.455")
         self.assertEqual(payload["current"]["projection"]["estimated"][-1], 3069.0)
+        self.assertEqual(payload["current"]["projection"]["real"][:2], [99.0, None])
+        self.assertEqual(payload["current"]["elapsed"], 2)
         self.assertEqual(payload["current"]["flags"]["items"], [
             {"name": "Verde", "additional": 0.0, "start": "2026-01-19",
              "end": "2026-01-31", "days": 13},
             {"name": "Vermelha P1", "additional": 44.63, "start": "2026-02-01",
              "end": "2026-02-18", "days": 18},
         ])
+
+    def test_expired_cycle_is_not_offered_as_current(self):
+        payload = bill.bill_uc(self.con, UC, as_of=datetime.date(2026, 2, 19))
+        self.assertIsNone(payload["current"])
+        self.assertEqual(len(payload["bills"]), 1)
 
     def test_command_embeds_the_selector_and_bill_data(self):
         out = os.path.join(self.tmp.name, "bill.html")
