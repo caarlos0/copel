@@ -96,6 +96,7 @@ class NextBillEstimateTest(unittest.TestCase):
         payload = report.report_uc(self.con, UC)
         self.assertEqual(payload["cycle"]["projecao"], 300.0)
         self.assertEqual(payload["cycle"]["faixa"], [300.0, 360.0])
+        self.assertEqual(payload["summary"][0]["label"], "Ciclo atual")
         current = next(c for c in payload["summary"] if c["label"] == "Ciclo atual")
         self.assertEqual(current["value"], "≈300 kWh")
         self.assertEqual(current["note"], "fatura estimada: R$ 300–360")

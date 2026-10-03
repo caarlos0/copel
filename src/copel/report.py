@@ -95,9 +95,14 @@ def report_uc(con, uc):
                   if x and x.get("destaque")][:3]
 
     summary = []
+    if ciclo:
+        note = "projeção"
+        if ciclo["faixa"]:
+            note = (f"fatura estimada: {money(ciclo['faixa'][0], 0)}"
+                    f"–{num(ciclo['faixa'][1])}")
+        summary.append({"label": "Ciclo atual", "value": f"≈{num(ciclo['projecao'])} kWh",
+                        "note": note})
     if monthly:
-        summary.append({"label": "Período", "value": f"{monthly[0]['label']} – {monthly[-1]['label']}",
-                        "note": f"{len(monthly)} ciclos"})
         last = monthly[-1]
         summary.append({"label": f"Último ciclo ({last['label']})",
                         "value": f"{num(last['kwh'])} kWh",
@@ -110,13 +115,8 @@ def report_uc(con, uc):
         if last["preco"]:
             summary.append({"label": "Custo efetivo", "value": f"{num(last['preco'], 3)} R$/kWh",
                             "note": "fatura ÷ kWh, com impostos e encargos"})
-    if ciclo:
-        note = "projeção"
-        if ciclo["faixa"]:
-            note = (f"fatura estimada: {money(ciclo['faixa'][0], 0)}"
-                    f"–{num(ciclo['faixa'][1])}")
-        summary.append({"label": "Ciclo atual", "value": f"≈{num(ciclo['projecao'])} kWh",
-                        "note": note})
+        summary.append({"label": "Período", "value": f"{monthly[0]['label']} – {monthly[-1]['label']}",
+                        "note": f"{len(monthly)} ciclos"})
 
     ciclos_cob = cobertura_ciclos(con, uc)
     curto = {m["label"]: m["curto"] for m in monthly}
