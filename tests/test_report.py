@@ -160,3 +160,11 @@ class ReportTest(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for PDF layout tests")
+    def test_pdf_layout(self):
+        result = subprocess.run(
+            ["node", "--test", str(Path(__file__).with_name("test_report_pdf.js"))],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

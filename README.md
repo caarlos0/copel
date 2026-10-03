@@ -118,6 +118,11 @@ longer cycles don't look like worse habits. Missing days and hours retain their
 calendar positions as gaps, and genuine zeros remain zero. Sections with no
 data are omitted. Every chart has an accessible name and an expandable,
 keyboard-accessible table of its plotted values, with pt-BR number formatting.
+The footer's **baixar PDF** link downloads the selected UC's report directly,
+using the same PDF renderer as `bill`: selectable text, vector charts, A4
+pagination, and numbered pages. It includes the summary, findings, plotted
+series, and data-quality caveats. Interactive data tables remain in the HTML;
+the PDF does not screenshot the page or open the browser's print dialog.
 
 `bill` reads the same database and writes `copel-bill.html`. It embeds every
 stored bill and provides selectors for the reference month/year and, when
@@ -135,10 +140,10 @@ directly in the browser, without opening the print dialog. The PDF has its own
 A4 layout, selectable text, vector charts, tariff-flag details, and numbered
 pages. It does not capture the browser viewport or split charts across pages.
 
-Below 1040px the layout is a single column. At 1040px and above the report
-widens to 1160px and pairs related charts in two columns, keeping the overview,
-goal and narrative sections full width. Sections sharing a row are the same
-height: each one grows its chart into the spare space rather than leaving a gap.
+Each report chart occupies its own row, at every viewport width. Below 1040px
+the content is at most 720px wide; at 1040px and above it widens to 1160px.
+Summary cards and short text summaries can share rows, but charts never sit
+side by side. The PDF also places each chart on a separate full-width row.
 
 Report regression tests include native Chromium layout, keyboard, table, and
 UC-switching checks when Chrome/Chromium and Node are installed. These checks

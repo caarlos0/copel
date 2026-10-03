@@ -5,6 +5,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js"></script>
 <style>
   :root {
     color-scheme: light;
@@ -107,6 +108,7 @@
                 gap: 12px 32px; color: var(--ink-3); font-size: 11.5px; }
   footer a { color: var(--accent); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
+  #pdf-error { flex-basis: 100%; text-align: center; margin: 0; }
 
   @media (max-width: 640px) {
     header.wrap { padding-top: 32px; }
@@ -129,22 +131,13 @@
 
   @media screen and (min-width: 1040px) {
     .wrap { max-width: 1160px; }
-    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; }
+    main { display: grid; gap: 28px; }
     section { margin: 0; min-width: 0; }
-    #sec-cards, #sec-destaques, #sec-confianca, #sec-meta, #sec-ciclo, #sec-conta,
-    #sec-analise, #sec-daily, #sec-hora { grid-column: 1 / -1; }
     #sec-cards.cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
     #destaques { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #confianca ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; }
     #analise { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
     #analise p { margin-bottom: 0; }
-    #sec-pordia, #sec-monthly, #sec-cobertura, #sec-disc, .chart-block {
-      display: flex; flex-direction: column;
-    }
-    .chart-block { flex: 1; }
-    .chart-block .chart, #sec-cobertura > .chart, #sec-disc > .chart { flex: 1; min-height: 290px; }
-    #sec-hora .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-    #sec-hora .chart-block + .chart-block { margin-top: 0; }
   }
 </style></head><body>
 <header class="wrap"><div class="header-row">
@@ -234,8 +227,10 @@
 
 </main>
 <footer class="wrap">
+  <a href="#" id="pdf">baixar PDF</a>
   <a href="https://github.com/caarlos0/copel">github.com/caarlos0/copel</a>
   <a href="https://caarlos0.dev">caarlos0.dev</a>
+  <p id="pdf-error" class="note" role="alert" hidden></p>
 </footer>
 <script>
 const DATA = __PAYLOAD__;
@@ -277,6 +272,7 @@ const base = { responsive: true, maintainAspectRatio: false,
     bodyFont: { family: '"JetBrains Mono", monospace' },
     callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
 let charts = [];
+let pdfCharts = [];
 function chart(id, cfg, { labels = cfg.data.labels, precision = 2 } = {}) {
   const canvas = $(id);
   const title = (canvas.closest(".chart-block")?.querySelector("h3")
@@ -287,6 +283,17 @@ function chart(id, cfg, { labels = cfg.data.labels, precision = 2 } = {}) {
   cfg.options = { ...cfg.options, plugins: { ...cfg.options?.plugins,
     legend: { display: cfg.data.datasets.length > 1, ...cfg.options?.plugins?.legend } } };
   charts.push(new Chart(canvas, cfg));
+  pdfCharts.push({
+    id, title, labels,
+    unit: cfg.options.scales?.y?.title?.text || "kWh",
+    description: canvas.closest("section").querySelector("p.note")?.textContent.replace(/\s+/g, " ").trim(),
+    datasets: cfg.data.datasets.map(dataset => ({
+      label: dataset.label, type: dataset.type || cfg.type || "line", values: dataset.data,
+      dash: dataset.borderDash?.map(length => length / 4),
+      points: dataset.pointRadius > 0,
+      color: [dataset.borderColor, dataset.backgroundColor].find(value => typeof value === "string"),
+    })),
+  });
 
   const details = el("details", "chart-data");
   details.id = id + "-dados";
@@ -333,6 +340,7 @@ function chart(id, cfg, { labels = cfg.data.labels, precision = 2 } = {}) {
 function render(U) {
   charts.forEach(ch => ch.destroy());
   charts = [];
+  pdfCharts = [];
   document.querySelectorAll(".chart-data").forEach(e => e.remove());
   ["confianca", "destaques", "sec-cards", "conta-notas", "ciclo-cards", "ciclo-notas", "analise"]
     .forEach(id => $(id).replaceChildren());
@@ -504,5 +512,12 @@ const fromHash = () => byUc(new URLSearchParams(location.hash.slice(1)).get("uc"
 const select = U => { pick.value = U.uc; render(U); };
 pick.addEventListener("change", () => { location.hash = "uc=" + pick.value; });
 window.addEventListener("hashchange", () => select(fromHash() || DATA.ucs[0]));
+__PDF_SCRIPT__
+$("pdf").addEventListener("click", event => {
+  event.preventDefault();
+  const unit = byUc(pick.value);
+  downloadPDF(event.currentTarget, $("pdf-error"), "copel-" + unit.uc + "-relatorio.pdf",
+    () => buildReportPDF(unit, DATA.generated, pdfCharts));
+});
 select(fromHash() || DATA.ucs[0]);
 </script></body></html>

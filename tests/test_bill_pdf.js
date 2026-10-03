@@ -3,48 +3,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-
-class PDFRecorder {
-  constructor() {
-    this.pages = [[]];
-    this.page = 0;
-    this.fontSize = 9;
-  }
-  setProperties() {}
-  setFont() {}
-  setFontSize(value) { this.fontSize = value; }
-  setTextColor() {}
-  setDrawColor() {}
-  setFillColor() {}
-  setLineWidth() {}
-  setLineDashPattern() {}
-  getTextWidth(value) { return value.length * this.fontSize * .6 * 25.4 / 72; }
-  splitTextToSize(value, width) {
-    const lines = [""];
-    for (const word of value.split(/\s+/)) {
-      const candidate = lines.at(-1) ? lines.at(-1) + " " + word : word;
-      if (this.getTextWidth(candidate) > width && lines.at(-1)) lines.push(word);
-      else lines[lines.length - 1] = candidate;
-    }
-    return lines;
-  }
-  text(value, x, y, options = {}) {
-    this.pages[this.page].push({ type: "text", value, x, y, options });
-  }
-  textWithLink(...args) { this.text(...args); }
-  line(x, y, x2, y2) {
-    this.pages[this.page].push({ type: "line", x, y, x2, y2 });
-  }
-  rect(x, y, width, height, style) {
-    this.pages[this.page].push({ type: "rect", x, y, x2: x + width, y2: y + height, style });
-  }
-  roundedRect(x, y, width, height) { this.rect(x, y, width, height); }
-  addPage() { this.pages.push([]); this.page++; }
-  setPage(value) { this.page = value - 1; }
-  getNumberOfPages() { return this.pages.length; }
-}
+const { PDFRecorder, checkBounds } = require("./pdf_recorder.js");
 
 const context = vm.createContext({ window: { jspdf: { jsPDF: PDFRecorder } } });
+vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/copel/pdf.js"), "utf8"), context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/copel/bill_pdf.js"), "utf8"), context);
 
 function fixture(hourlyDays = 12) {
@@ -67,23 +29,6 @@ function fixture(hourlyDays = 12) {
 
 function build(entry, stats = [{ label: "Consumo faturado", value: "300 kWh" }]) {
   return context.buildBillPDF({ uc: "111111" }, entry, "03/10/2026 16:00", stats);
-}
-
-function checkBounds(pdf) {
-  for (const [index, page] of pdf.pages.entries()) {
-    for (const item of page) {
-      const message = `Page ${index + 1}: ${JSON.stringify(item)}`;
-      assert.ok(item.x >= 16 && item.x <= 194.001, message);
-      assert.ok(item.y >= 0 && item.y <= 291, message);
-      if (item.x2 != null) {
-        assert.ok(item.x2 >= 16 && item.x2 <= 194.001, message);
-        assert.ok(item.y2 >= 0 && item.y2 <= 276, message);
-      }
-      if (item.type === "text" && item.y > 276) {
-        assert.match(item.value, /^(Gerado em|github\.com|\d+ \/ \d+)/, message);
-      }
-    }
-  }
 }
 
 test("a closed bill fits on one page with native text and all 24 hours", () => {

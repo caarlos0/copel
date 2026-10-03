@@ -11,12 +11,16 @@ from .db import cobertura_ciclos
 from .fmt import MESES, dd_mm, dd_mm_yyyy, iso_date, money, num, parse_brl, to_date
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report.html")
+PDF_SHARED = os.path.join(os.path.dirname(TEMPLATE), "pdf.js")
+PDF_SCRIPT = os.path.join(os.path.dirname(TEMPLATE), "report_pdf.js")
 
 
 def render(payload):
     """Embed the payload in the template."""
-    with open(TEMPLATE) as f:
-        return f.read().replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False))
+    with open(TEMPLATE) as template, open(PDF_SHARED) as shared, open(PDF_SCRIPT) as script:
+        return (template.read()
+                .replace("__PDF_SCRIPT__", shared.read() + "\n" + script.read())
+                .replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False)))
 
 
 def hourly_days(rows):

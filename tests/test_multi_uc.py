@@ -99,6 +99,10 @@ class MultiUCTest(unittest.TestCase):
         self.assertIn('<canvas id="preco"></canvas>', html)
         self.assertIn('<canvas id="monthly-cost"></canvas>', html)
         self.assertIn("const waterfall =", html)
+        self.assertIn('id="pdf"', html)
+        self.assertIn("function buildReportPDF(", html)
+        self.assertIn("function createPDF(", html)
+        self.assertNotIn("__PDF_SCRIPT__", html)
         # the listener itself must fall back: an unknown or empty hash (Back out
         # of a selection) has to re-render, not leave the view on the old UC.
         # Scoped to the listener line, because the initial select() call carries

@@ -368,30 +368,13 @@ ucPick.addEventListener("change", () => {
 });
 referencePick.addEventListener("change", () => setHash(ucPick.value, referencePick.value));
 __PDF_SCRIPT__
-$("pdf").addEventListener("click", async event => {
+$("pdf").addEventListener("click", event => {
   event.preventDefault();
-  const link = event.currentTarget;
-  if (link.dataset.busy) return;
-  const label = link.textContent;
   const unit = byUc(ucPick.value);
   const entry = entries(unit).find(item => item.reference === referencePick.value);
   const reference = entry.reference === "atual" ? "ciclo-atual" : entry.reference.replace("/", "-");
-  link.dataset.busy = "true";
-  link.textContent = "gerando PDF\u2026";
-  link.removeAttribute("href");
-  $("pdf-error").hidden = true;
-  try {
-    const pdf = buildBillPDF(unit, entry, DATA.generated, billStats(entry));
-    await pdf.save("copel-" + unit.uc + "-" + reference + ".pdf", { returnPromise: true });
-  } catch (error) {
-    console.error("Falha ao gerar PDF", error);
-    $("pdf-error").textContent = "Não foi possível gerar o PDF. Verifique a conexão e tente novamente.";
-    $("pdf-error").hidden = false;
-  } finally {
-    link.textContent = label;
-    link.href = "#";
-    delete link.dataset.busy;
-  }
+  downloadPDF(event.currentTarget, $("pdf-error"), "copel-" + unit.uc + "-" + reference + ".pdf",
+    () => buildBillPDF(unit, entry, DATA.generated, billStats(entry)));
 });
 window.addEventListener("hashchange", select);
 select();

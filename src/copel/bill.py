@@ -10,13 +10,14 @@ from .report import daily_series, hourly_days
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bill.html")
 PDF_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bill_pdf.js")
+PDF_SHARED = os.path.join(os.path.dirname(TEMPLATE), "pdf.js")
 
 
 def render(payload):
     """Embed the payload in the template."""
-    with open(TEMPLATE) as template, open(PDF_SCRIPT) as script:
+    with open(TEMPLATE) as template, open(PDF_SHARED) as shared, open(PDF_SCRIPT) as script:
         return (template.read()
-                .replace("__PDF_SCRIPT__", script.read())
+                .replace("__PDF_SCRIPT__", shared.read() + "\n" + script.read())
                 .replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False)))
 
 

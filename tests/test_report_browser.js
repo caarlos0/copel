@@ -76,7 +76,10 @@ test("report presentation in Chromium", { timeout: 30000 }, async t => {
   ` });
   const template = await fs.readFile(path.join(__dirname, "../src/copel/report.html"), "utf8");
   const payload = await fs.readFile(process.argv[3], "utf8");
+  const scripts = await Promise.all(["pdf.js", "report_pdf.js"].map(name =>
+    fs.readFile(path.join(__dirname, "../src/copel", name), "utf8")));
   const html = template.replace("__PAYLOAD__", payload)
+    .replace("__PDF_SCRIPT__", scripts.join("\n"))
     .replace(/<script src="[^"]*"><\/script>/g, "").replace(/<link[^>]*>/g, "");
   const file = path.join(directory, "report.html");
   await fs.writeFile(file, html);
@@ -85,7 +88,7 @@ test("report presentation in Chromium", { timeout: 30000 }, async t => {
   await loaded;
   assert.deepEqual(errors, []);
 
-  await t.test("wide pairs align, narrow screens stack, and controls do not overflow", async () => {
+  await t.test("every chart has its own row at every viewport width", async () => {
     for (const width of [1440, 1040, 1039, 390]) {
       await cdp("Emulation.setDeviceMetricsOverride", {
         width, height: 1100, deviceScaleFactor: 1, mobile: width < 500,
@@ -95,20 +98,14 @@ test("report presentation in Chromium", { timeout: 30000 }, async t => {
           const r = document.getElementById(id).getBoundingClientRect();
           return { x: r.x, y: r.y, bottom: r.bottom };
         };
-        return { a: box("sec-pordia"), b: box("sec-monthly"),
-          coverage: box("sec-cobertura"), discrepancy: box("sec-disc"),
+        return { charts: [...document.querySelectorAll(".chart")].filter(e => e.getClientRects().length)
+            .map(e => { const r = e.getBoundingClientRect(); return {id:e.querySelector("canvas").id,y:r.y,bottom:r.bottom}; }),
           overflow: document.documentElement.scrollWidth > innerWidth,
           freshness: box("freshness"), summary: box("sec-cards"), goal: box("sec-meta"), cycle: box("sec-ciclo") };
       })()`);
       assert.equal(boxes.overflow, false, JSON.stringify({ width, boxes }));
-      if (width >= 1040) {
-        assert.equal(boxes.a.y, boxes.b.y, JSON.stringify({ width, boxes }));
-        assert.equal(boxes.a.bottom, boxes.b.bottom, JSON.stringify({ width, boxes }));
-        assert.equal(boxes.coverage.y, boxes.discrepancy.y);
-        assert.equal(boxes.coverage.bottom, boxes.discrepancy.bottom);
-      } else {
-        assert.equal(boxes.a.x, boxes.b.x);
-        assert.ok(boxes.a.bottom <= boxes.b.y);
+      for (let i = 1; i < boxes.charts.length; i++) {
+        assert.ok(boxes.charts[i].y >= boxes.charts[i - 1].bottom, JSON.stringify({ width, boxes }));
       }
       assert.ok(boxes.freshness.y < boxes.summary.y);
       assert.ok(boxes.goal.y < boxes.cycle.y);
@@ -188,5 +185,69 @@ test("report presentation in Chromium", { timeout: 30000 }, async t => {
     assert.deepEqual(state, { charts: ["monthly", "monthly-cost", "pordia"], tables: 0,
       details: 3, priceHidden: true, hourlyHidden: true, goalHidden: true, monthly: [0] });
     assert.deepEqual(errors, []);
+  });
+
+  await t.test("a missing PDF library produces an explicit, recoverable error", async () => {
+    const state = await evaluate(`(() => {
+      document.getElementById("pdf").click();
+      return {error:document.getElementById("pdf-error").textContent,
+        hidden:document.getElementById("pdf-error").hidden,
+        busy:!!document.getElementById("pdf").dataset.busy,
+        href:document.getElementById("pdf").getAttribute("href")};
+    })()`);
+    assert.match(state.error, /Não foi possível gerar o PDF/);
+    assert.equal(state.hidden, false);
+    assert.equal(state.busy, false);
+    assert.equal(state.href, "#");
+  });
+
+  await t.test("PDF download captures the selected UC and prevents duplicate saves", async () => {
+    const state = await evaluate(`(() => {
+      globalThis.saved = new Promise(resolve => { globalThis.finishSave = resolve; });
+      globalThis.downloads = [];
+      buildReportPDF = (unit, generated, plots) => ({
+        save: (filename, options) => {
+          downloads.push({uc:unit.uc,generated,plots:plots.map(p=>p.id).sort(),filename,options});
+          return saved;
+        }
+      });
+      document.getElementById("pdf").click();
+      document.getElementById("pdf").click();
+      return {downloads,busy:!!document.getElementById("pdf").dataset.busy,
+        label:document.getElementById("pdf").textContent,errorHidden:document.getElementById("pdf-error").hidden};
+    })()`);
+    assert.deepEqual(state.downloads, [{ uc: "222222", generated: "03/10/2026 12:00",
+      plots: ["monthly", "monthly-cost", "pordia"], filename: "copel-222222-relatorio.pdf",
+      options: { returnPromise: true } }]);
+    assert.equal(state.busy, true);
+    assert.equal(state.label, "gerando PDF…");
+    assert.equal(state.errorHidden, true);
+    const restored = await evaluate(`(async () => {
+      select(DATA.ucs[0]); finishSave(); await saved;
+      return {busy:!!document.getElementById("pdf").dataset.busy,
+        label:document.getElementById("pdf").textContent,uc:document.getElementById("uc").value,
+        downloadedUC:downloads[0].uc};
+    })()`);
+    assert.deepEqual(restored, { busy: false, label: "baixar PDF", uc: "111111", downloadedUC: "222222" });
+  });
+
+  await t.test("a failed save restores the download control and shows the error", async () => {
+    const state = await evaluate(`(async () => {
+      buildReportPDF = () => ({save:async () => {throw new Error("Falha simulada");}});
+      const error = document.getElementById("pdf-error");
+      const shown = new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+          if (!error.hidden) {observer.disconnect();resolve();}
+        });
+        observer.observe(error,{attributes:true});
+      });
+      document.getElementById("pdf").click(); await shown;
+      return {error:error.textContent,busy:!!document.getElementById("pdf").dataset.busy,
+        label:document.getElementById("pdf").textContent,href:document.getElementById("pdf").getAttribute("href")};
+    })()`);
+    assert.match(state.error, /Não foi possível gerar o PDF/);
+    assert.equal(state.busy, false);
+    assert.equal(state.label, "baixar PDF");
+    assert.equal(state.href, "#");
   });
 });
