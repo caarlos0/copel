@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: "3"
+
+tasks:
+  sync:
+    cmds:
+      - uv run copel sync
+  report:
+    cmds:
+      - uv run copel report
+      - open ./copel-report.html
+  bill:
+    cmds:
+      - uv run copel bill
+      - open ./copel-bill.html
+  default:
+    cmds:
+      - task: sync
+      - task: report
+      - task: bill
+    silent: true
