@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from copel import api, cli, config, db, report
 
@@ -101,6 +102,17 @@ class MultiUCTest(unittest.TestCase):
         # the same fallback and would satisfy a whole-file search on its own.
         listener = next(l for l in html.splitlines() if "hashchange" in l)
         self.assertIn("fromHash() || DATA.ucs[0]", listener, listener)
+
+    def test_bill_embeds_every_uc(self):
+        out = os.path.join(self.tmp.name, "bill.html")
+        sys.argv = ["copel", "bill", out]
+        with mock.patch("copel.cli.aneel.load_flags", return_value=({}, None)):
+            run(cli.cmd_bill, FakeCopel())
+        with open(out) as f:
+            html = f.read()
+        payload = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])
+        self.assertEqual([u["uc"] for u in payload["ucs"]], [A, B])
+        self.assertEqual([u["bills"][0]["kwh"] for u in payload["ucs"]], [100.0, 200.0])
 
     def test_dia_prints_one_block_per_uc_and_never_sums_them(self):
         out = run(cli.cmd_dia, FakeCopel())

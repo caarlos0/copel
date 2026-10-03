@@ -18,6 +18,27 @@ def render(payload):
         return f.read().replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False))
 
 
+def hourly_days(rows):
+    """Group stored hourly rows by day and hide a trailing unreported zero run."""
+    by_day = {}
+    for data, hora, kwh in rows:
+        by_day.setdefault(data, []).append((hora, kwh))
+
+    days = []
+    for data, day_rows in by_day.items():
+        last = max((i for i, (_, kwh) in enumerate(day_rows) if kwh), default=-1)
+        incomplete = len(day_rows) < 24 or last < len(day_rows) - 1
+        days.append({
+            "data": data,
+            "points": [
+                {"hora": hora[:5], "kwh": kwh if i <= last else None}
+                for i, (hora, kwh) in enumerate(day_rows)
+            ],
+            "incomplete": incomplete,
+        })
+    return days
+
+
 def report_uc(con, uc):
     """Charts, insights and summary cards for one UC."""
     monthly = []
@@ -47,18 +68,14 @@ def report_uc(con, uc):
     # imports something at night, so a zero run reaching 23h is taken as not
     # reported rather than as zero load. Midday zeros stay: they are real when
     # solar covers the load.
-    by_day = {}
-    for d, hora, k in hourly_rows:
-        by_day.setdefault(d, []).append((hora, k))
     hourly_series, incompletos = [], set()
     prof, cnt = [0.0] * 24, [0] * 24
-    for d, rows in by_day.items():
-        last = max((i for i, (_, k) in enumerate(rows) if k), default=-1)
-        if len(rows) < 24 or last < len(rows) - 1:
-            incompletos.add(d)
-        for i, (hora, k) in enumerate(rows):
-            k = k if i <= last else None
-            hourly_series.append({"t": f"{dd_mm(d)} {hora[:5]}", "kwh": k})
+    for day in hourly_days(hourly_rows):
+        if day["incomplete"]:
+            incompletos.add(day["data"])
+        for point in day["points"]:
+            hora, k = point["hora"], point["kwh"]
+            hourly_series.append({"t": f"{dd_mm(day['data'])} {hora}", "kwh": k})
             if k is not None:
                 prof[int(hora[:2])] += k
                 cnt[int(hora[:2])] += 1
@@ -94,8 +111,12 @@ def report_uc(con, uc):
             summary.append({"label": "Custo efetivo", "value": f"{num(last['preco'], 3)} R$/kWh",
                             "note": "fatura ÷ kWh, com impostos e encargos"})
     if ciclo:
-        summary.append({"label": "Ciclo atual", "value": f"{num(ciclo['projecao'])} kWh",
-                        "note": "projeção"})
+        note = "projeção"
+        if ciclo["faixa"]:
+            note = (f"fatura estimada: {money(ciclo['faixa'][0], 0)}"
+                    f"–{num(ciclo['faixa'][1])}")
+        summary.append({"label": "Ciclo atual", "value": f"≈{num(ciclo['projecao'])} kWh",
+                        "note": note})
 
     ciclos_cob = cobertura_ciclos(con, uc)
     curto = {m["label"]: m["curto"] for m in monthly}

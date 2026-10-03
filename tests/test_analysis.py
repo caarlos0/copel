@@ -69,6 +69,51 @@ class CustoTendenciaTest(unittest.TestCase):
         self.assertIsNone(analysis.custo_tendencia([month(2026, m, 0.8) for m in range(1, 10)]))
 
 
+class NextBillEstimateTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        old = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", old))
+        config.DB_PATH = os.path.join(tmp.name, "t.db")
+        self.con = db.connect()
+        self.addCleanup(self.con.close)
+
+        for mes, kwh, value, inicio, fim in (
+                (7, 100.0, "R$ 100,00", "01/07/2026", "30/07/2026"),
+                (8, 100.0, "R$ 120,00", "31/07/2026", "29/08/2026"),
+                (9, 100.0, "R$ 110,00", "01/09/2026", "30/09/2026")):
+            self.con.execute(
+                "INSERT INTO consumo (uc, mes_referencia, ano, mes, consumo_kwh, "
+                "valor_fatura, data_inicio, data_fim) VALUES (?,?,?,?,?,?,?,?)",
+                (UC, f"{mes:02d}/2026", 2026, mes, kwh, value, inicio, fim))
+        for day in range(1, 6):
+            self.con.execute(
+                "INSERT INTO consumo_dia (uc, data, consumo_kwh) VALUES (?,?,?)",
+                (UC, f"2026-10-{day:02d}", 10.0))
+
+    def test_summary_surfaces_the_projected_invoice_range(self):
+        payload = report.report_uc(self.con, UC)
+        self.assertEqual(payload["cycle"]["projecao"], 300.0)
+        self.assertEqual(payload["cycle"]["faixa"], [300.0, 360.0])
+        current = next(c for c in payload["summary"] if c["label"] == "Ciclo atual")
+        self.assertEqual(current["value"], "≈300 kWh")
+        self.assertEqual(current["note"], "fatura estimada: R$ 300–360")
+        self.assertIn("Fatura estimada em R$ 300–360",
+                      payload["cycle"]["destaque"])
+
+    def test_usage_projection_remains_when_invoice_history_has_no_value(self):
+        self.con.execute("UPDATE consumo SET valor_fatura = NULL")
+        payload = report.report_uc(self.con, UC)
+        self.assertIsNone(payload["cycle"]["faixa"])
+        current = next(c for c in payload["summary"] if c["label"] == "Ciclo atual")
+        self.assertEqual(current, {
+            "label": "Ciclo atual",
+            "value": "≈300 kWh",
+            "note": "projeção",
+        })
+
+
 if __name__ == "__main__":
     unittest.main()
 

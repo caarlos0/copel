@@ -11,6 +11,8 @@ ROOT = os.getcwd()
 DB_PATH = os.path.join(ROOT, "copel.db")
 STATE_PATH = os.path.join(ROOT, ".copel_state.json")
 REPORT_PATH = os.path.join(ROOT, "copel-report.html")
+BILL_PATH = os.path.join(ROOT, "copel-bill.html")
+ANEEL_FLAGS_PATH = os.path.join(ROOT, ".copel_bandeiras.csv")
 
 # Static values shared by every install of the Copel app (v4.7.0), extracted
 # from the public APK and its Firebase Remote Config. Not account secrets.

@@ -105,7 +105,7 @@ def ciclo_atual(monthly, daily):
              f"({dias_ciclo} dias, fim estimado pela data de leitura anterior). "
              f"{num(medido)} kWh medidos em {len(no_ciclo)} dias "
              f"({num(media, 1)} kWh/dia); faltam {restantes} dias. "
-             f"Mantido esse ritmo, o ciclo fecha em ~{num(projecao)} kWh.")
+             f"Mantido esse ritmo, o ciclo fecha em ≈{num(projecao)} kWh.")
     if fechado["kwh"]:
         var = (projecao - fechado["kwh"]) / fechado["kwh"] * 100
         texto += f" Isso é {pct_signed(var)} contra {fechado['label']} ({num(fechado['kwh'])} kWh)."
@@ -115,10 +115,12 @@ def ciclo_atual(monthly, daily):
                      f"foram preenchidos com a média para não subestimar a projeção.")
     precos = [m["preco"] for m in monthly if m["preco"]][-3:]
     faixa = None
+    faixa_txt = None
     if precos:
         lo, hi = min(precos), max(precos)
         faixa = [round(projecao * lo, 2), round(projecao * hi, 2)]
-        notas.append(f"Estimativa grosseira de fatura: {money(faixa[0])} a {money(faixa[1])}, "
+        faixa_txt = f"{money(faixa[0], 0)}–{num(faixa[1])}"
+        notas.append(f"Estimativa grosseira de fatura: {faixa_txt}, "
                      f"aplicando o custo efetivo dos últimos {len(precos)} ciclos "
                      f"({num(lo, 3)}–{num(hi, 3)} R$/kWh). Não considera mudança de "
                      f"bandeira, reajuste, encargos ou créditos de geração.")
@@ -126,21 +128,24 @@ def ciclo_atual(monthly, daily):
         {"label": "Medido no ciclo", "value": f"{num(medido)} kWh",
          "note": f"{len(no_ciclo)} de {decorridos} dias decorridos"},
         {"label": "Média diária", "value": f"{num(media, 1)} kWh/dia"},
-        {"label": "Projeção do ciclo", "value": f"{num(projecao)} kWh",
+        {"label": "Projeção do ciclo", "value": f"≈{num(projecao)} kWh",
          "note": f"{restantes} dias restantes"},
     ]
     if faixa:
         cards.append({"label": "Fatura estimada",
-                      "value": f"{money(faixa[0])} – {num(faixa[1], 2)}", "note": "faixa grosseira"})
+                      "value": "≈" + money(sum(faixa) / 2, 0)})
+    destaque = (f"Projeção do ciclo atual: ≈{num(projecao)} kWh "
+                f"({num(media, 1)} kWh/dia, {restantes} dias restantes).")
+    if faixa_txt:
+        destaque += f" Fatura estimada em {faixa_txt}."
     return {
         "titulo": "Ciclo atual", "texto": texto, "notas": notas, "cards": cards,
         "labels": labels, "real": real, "proj": proj,
         "inicio": inicio.isoformat(), "fim": fim.isoformat(), "dias": dias_ciclo,
         "medido": round(medido, 1), "media": round(media, 2), "restantes": restantes,
-        "semMedicao": sem_medicao, "projecao": round(projecao, 1),
+        "semMedicao": sem_medicao, "projecao": round(projecao, 1), "faixa": faixa,
         "base": fechado["kwh"], "baseLabel": fechado["label"],
-        "destaque": (f"Projeção do ciclo atual: ~{num(projecao)} kWh "
-                     f"({num(media, 1)} kWh/dia, {restantes} dias restantes)."),
+        "destaque": destaque,
     }
 
 

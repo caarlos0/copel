@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="pt-br"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copel - fatura de energia</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #fbfbfc;
+    --surface: #ffffff;
+    --border: #e6e8ec;
+    --ink: #0f172a;
+    --ink-2: #475569;
+    --ink-3: #64748b;
+    --accent: #0e7490;
+    --ocean: linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%);
+    --radius: 16px;
+    --shadow-1: 0 1px 2px rgba(15,23,42,.05), 0 2px 6px rgba(15,23,42,.04);
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { font: 400 14px/1.75 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+  header.wrap { padding: 96px 24px 0; }
+  h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  #sub { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
+  .data-status { color: var(--ink-2); cursor: help; text-decoration: underline dotted;
+                 text-underline-offset: 3px; }
+  .picks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 14px; }
+  .pick { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3);
+          font-size: 12.5px; }
+  .pick select { font: inherit; color: var(--ink); background: var(--surface);
+                 border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; }
+  [hidden] { display: none !important; }
+  header::after { content: ""; display: block; height: 3px; margin-top: 40px; background: var(--ocean); }
+  main.wrap { padding-top: 72px; }
+  section { margin: 0 0 72px; }
+  h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+       color: var(--ink-3); margin: 0 0 24px; }
+  p { margin: 0 0 16px; color: var(--ink-2); }
+  .note { color: var(--ink-3); font-size: 12.5px; line-height: 1.7; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 24px; box-shadow: var(--shadow-1); }
+  .card.has-tooltip { cursor: help; }
+  .card .k { color: var(--ink-3); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .card .v { font-size: 22px; font-weight: 700; margin-top: 12px; letter-spacing: -.02em;
+             color: var(--accent); }
+  .chart { position: relative; height: 360px; background: var(--surface);
+           border: 1px solid var(--border); border-radius: var(--radius); padding: 20px;
+           box-shadow: var(--shadow-1); }
+  .heatmap-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border);
+                  border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow-1); }
+  .heatmap { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 760px;
+             table-layout: fixed; }
+  .heatmap th { color: var(--ink-3); font-size: 10px; font-weight: 500; text-align: center;
+                white-space: nowrap; }
+  .heatmap th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface);
+                            width: 56px; padding-right: 8px; text-align: right; }
+  .heatmap td { height: 24px; border-radius: 5px; background: var(--bg); }
+  .heatmap td.missing { border: 1px solid var(--border); }
+  .hover-tooltip { position: fixed; z-index: 10; max-width: 240px; padding: 8px 10px;
+                   border-radius: 8px; background: var(--ink); color: var(--surface);
+                   font-size: 11px; line-height: 1.45; white-space: pre-line;
+                   pointer-events: none; opacity: 0;
+                   transform: translate(-50%, calc(-100% - 10px)); transition: opacity .1s; }
+  .hover-tooltip.visible { opacity: 1; }
+  .empty { color: var(--ink-3); padding: 32px; text-align: center; background: var(--surface);
+           border: 1px solid var(--border); border-radius: var(--radius); }
+  footer.wrap { padding: 48px 24px 96px; color: var(--ink-3); font-size: 12.5px; }
+  .footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 32px; }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  @media (max-width: 640px) {
+    header.wrap { padding-top: 64px; }
+    main.wrap { padding-top: 56px; }
+    section { margin-bottom: 56px; }
+  }
+  @media screen and (min-width: 860px) { .wrap { max-width: 840px; } }
+  @media screen and (min-width: 1040px) {
+    .wrap { max-width: 1160px; }
+    main { display: grid; grid-template-columns: 1fr 1fr; gap: 64px 32px; }
+    section { margin: 0; min-width: 0; }
+    #sec-summary, #sec-projection, #sec-daily, #sec-hourly { grid-column: 1 / -1; }
+  }
+</style></head><body>
+<header class="wrap"><h1>Copel &mdash; fatura de energia</h1><div id="sub"></div>
+  <div class="picks">
+    <label id="uc-pick" class="pick" hidden>Unidade consumidora<select id="uc"></select></label>
+    <label class="pick">Período<select id="reference"></select></label>
+  </div>
+</header>
+<main class="wrap">
+  <section id="sec-summary"><div id="sec-cards" class="cards"></div></section>
+  <section id="sec-projection" hidden><h2>Projeção do ciclo</h2>
+    <p id="projection-text"></p><div id="projection-notes"></div>
+    <div class="chart"><canvas id="projection"></canvas></div></section>
+  <section id="sec-daily"><h2>Consumo diário</h2><p id="daily-note" class="note"></p>
+    <div class="chart"><canvas id="daily"></canvas></div></section>
+  <section id="sec-hourly"><h2>Consumo por hora de cada dia</h2>
+    <div id="hourly"></div></section>
+</main>
+<footer class="wrap">
+  <div class="footer-links">
+    <a href="https://github.com/caarlos0/copel">github.com/caarlos0/copel</a>
+    <a href="https://caarlos0.dev">caarlos0.dev</a>
+  </div>
+</footer>
+<script>
+const DATA = __PAYLOAD__;
+const $ = id => document.getElementById(id);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+};
+const fmt = (value, digits = 0) => value == null ? "\u2014" : value.toLocaleString(
+  "pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const money = value => value == null ? "\u2014" : value.toLocaleString(
+  "pt-BR", { style: "currency", currency: "BRL" });
+const days = value => value + (value === 1 ? " dia" : " dias");
+const date = value => value.slice(8, 10) + "/" + value.slice(5, 7) + "/" + value.slice(0, 4);
+const C = { ink2: "#475569", grid: "#eef0f4", accent: "#0e7490" };
+const ocean = context => {
+  const area = context.chart.chartArea;
+  if (!area) return C.accent;
+  const gradient = context.chart.ctx.createLinearGradient(area.left, area.top, area.right, area.bottom);
+  gradient.addColorStop(0, "#1e3a8a");
+  gradient.addColorStop(1, "#0d9488");
+  return gradient;
+};
+Chart.defaults.color = C.ink2;
+Chart.defaults.font.family = '"JetBrains Mono", monospace';
+Chart.defaults.font.size = 11;
+Chart.defaults.borderColor = C.grid;
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.boxHeight = 10;
+Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
+                              border: { color: C.grid } });
+Chart.defaults.set("scales.category", { grid: { display: false } });
+let dailyChart;
+let projectionChart;
+const hoverTooltip = el("div", "hover-tooltip");
+document.body.appendChild(hoverTooltip);
+const moveTooltip = event => {
+  hoverTooltip.style.left = Math.max(120, Math.min(innerWidth - 120, event.clientX)) + "px";
+  hoverTooltip.style.top = event.clientY + "px";
+};
+const showTooltip = (text, event) => {
+  hoverTooltip.textContent = text;
+  hoverTooltip.classList.add("visible");
+  moveTooltip(event);
+};
+const hideTooltip = () => hoverTooltip.classList.remove("visible");
+const attachTooltip = (node, text) => {
+  if (!text) return node;
+  node.classList.add("has-tooltip");
+  node.setAttribute("aria-label", node.textContent + ". " + text.replaceAll("\n", " "));
+  node.addEventListener("pointerenter", event => showTooltip(text, event));
+  node.addEventListener("pointermove", moveTooltip);
+  node.addEventListener("pointerleave", hideTooltip);
+  return node;
+};
+
+function card(label, value, tooltip) {
+  const node = el("div", "card");
+  node.appendChild(el("div", "k", label));
+  node.appendChild(el("div", "v", value));
+  return attachTooltip(node, tooltip);
+}
+
+function flagStat(entry) {
+  const items = entry.flags?.items || [];
+  const missing = entry.flags?.missing || [];
+  if (!items.length && !missing.length) return null;
+  const highest = items.reduce(
+    (current, item) => !current || item.additional > current.additional ? item : current,
+    null,
+  );
+  const lines = items.flatMap(item => [
+    item.name + ": " + date(item.start) + " \u2013 " + date(item.end) + ".",
+    item.additional
+      ? "Adicional: " + fmt(item.additional, 2) + " R$/MWh."
+      : "Sem adicional.",
+  ]);
+  missing.forEach(item => lines.push(
+    "ANEEL ainda n\u00e3o publicou " + date(item.start) + " \u2013 " + date(item.end) + "."));
+  return { value: highest ? highest.name : "Pendente", tooltip: lines.join("\n") };
+}
+
+function renderHeatmap(entry) {
+  const host = $("hourly");
+  hideTooltip();
+  host.replaceChildren();
+  if (!entry.hourly.length) {
+    host.appendChild(el("div", "empty", "Sem dados horários para este período."));
+    return;
+  }
+
+  const values = entry.hourly.flatMap(day => day.points.map(point => point.kwh))
+    .filter(value => value != null);
+  const max = Math.max(...values, 0);
+  const table = el("table", "heatmap");
+  const head = el("tr");
+  head.appendChild(el("th", null, "dia"));
+  for (let hour = 0; hour < 24; hour++) head.appendChild(el("th", null, String(hour)));
+  table.appendChild(head);
+
+  entry.hourly.forEach(day => {
+    const row = el("tr");
+    row.appendChild(el("th", null, day.data.slice(8, 10) + "/" + day.data.slice(5, 7)));
+    const byHour = new Map(day.points.map(point => [Number(point.hora.slice(0, 2)), point.kwh]));
+    for (let hour = 0; hour < 24; hour++) {
+      const value = byHour.has(hour) ? byHour.get(hour) : null;
+      const cell = el("td", value == null ? "missing" : null);
+      const label = day.data.slice(8, 10) + "/" + day.data.slice(5, 7) + " "
+        + String(hour).padStart(2, "0") + ":00";
+      if (value != null) {
+        const alpha = max ? .12 + .88 * value / max : .12;
+        cell.style.background = "rgba(14,116,144," + alpha.toFixed(3) + ")";
+        cell.dataset.tooltip = fmt(value, 3) + " kWh";
+      } else {
+        cell.dataset.tooltip = "N\u00e3o publicado";
+      }
+      cell.setAttribute("aria-label", label + " \u00b7 " + cell.dataset.tooltip);
+      row.appendChild(cell);
+    }
+    table.appendChild(row);
+  });
+  const wrap = el("div", "heatmap-wrap");
+  wrap.appendChild(table);
+  host.appendChild(wrap);
+
+  table.addEventListener("pointerover", event => {
+    const cell = event.target.closest("td[data-tooltip]");
+    if (!cell) {
+      hideTooltip();
+      return;
+    }
+    showTooltip(cell.dataset.tooltip, event);
+  });
+  table.addEventListener("pointermove", moveTooltip);
+  table.addEventListener("pointerleave", hideTooltip);
+}
+
+function render(unit, entry) {
+  const expectedDays = entry.kind === "current" ? entry.elapsed : entry.days || 0;
+  const complete = expectedDays > 0
+    && entry.dailyDays >= expectedDays
+    && entry.hourlyDays >= expectedDays;
+  const status = el("span", "data-status", complete ? "dados completos" : "dados incompletos");
+  status.dataset.tooltip = "Di\u00e1rio: " + days(entry.dailyDays) + ".\n"
+    + "Hor\u00e1rio: " + days(entry.hourlyDays) + ".";
+  attachTooltip(status, status.dataset.tooltip);
+  $("sub").replaceChildren(
+    document.createTextNode("UC " + unit.uc + " \u00b7 " + entry.period + " \u00b7 "),
+    status,
+    document.createTextNode(" \u00b7 gerado em " + DATA.generated),
+  );
+  const flag = flagStat(entry);
+  if (entry.kind === "current") {
+    const cards = entry.cards.map(item => card(item.label, item.value));
+    if (flag) cards.push(card("Bandeira", flag.value, flag.tooltip));
+    $("sec-cards").replaceChildren(...cards);
+  } else {
+    const cards = [
+      card("Consumo faturado", entry.kwh == null ? "\u2014" : fmt(entry.kwh) + " kWh"),
+      card("Valor da fatura", money(entry.cost)),
+      card("Custo efetivo", entry.price == null ? "\u2014" : fmt(entry.price, 3) + " R$/kWh",
+        entry.cost != null && entry.kwh
+          ? money(entry.cost) + " \u00f7 " + fmt(entry.kwh) + " kWh = "
+            + fmt(entry.price, 3) + " R$/kWh."
+          : null),
+    ];
+    if (flag) cards.push(card("Bandeira", flag.value, flag.tooltip));
+    $("sec-cards").replaceChildren(...cards);
+  }
+
+  $("daily-note").textContent = entry.dailyDays + " de "
+    + (entry.kind === "current" ? entry.elapsed + " dias decorridos" : (entry.days || 0) + " dias")
+    + " publicados no feed di\u00e1rio.";
+
+  if (dailyChart) dailyChart.destroy();
+  dailyChart = new Chart($("daily"), {
+    type: "bar",
+    data: {
+      labels: entry.daily.map(day => day.label),
+      datasets: [{ label: "kWh", data: entry.daily.map(day => day.kwh), backgroundColor: ocean }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { tooltip: {
+        backgroundColor: "#0f172a", padding: 12, cornerRadius: 8, displayColors: false,
+        callbacks: { label: context => "Consumo: " + fmt(context.parsed.y, 2) + " kWh" }
+      } },
+      scales: { y: { beginAtZero: true, title: { display: true, text: "kWh" } } }
+    }
+  });
+
+  $("sec-projection").hidden = entry.kind !== "current";
+  if (projectionChart) {
+    projectionChart.destroy();
+    projectionChart = null;
+  }
+  if (entry.kind === "current") {
+    $("projection-text").textContent = entry.text;
+    $("projection-notes").replaceChildren(...entry.notes.map(note => el("p", "note", note)));
+    projectionChart = new Chart($("projection"), {
+      type: "line",
+      data: { labels: entry.projection.labels, datasets: [
+        { label: "Realizado (acumulado)", data: entry.projection.real,
+          borderColor: C.accent, borderWidth: 2.5, pointRadius: 0 },
+        { label: "Proje\u00e7\u00e3o", data: entry.projection.estimated,
+          borderColor: C.accent, borderWidth: 2, borderDash: [5, 4], pointRadius: 0 }
+      ] },
+      options: { responsive: true, maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true, title: { display: true, text: "kWh acumulados" } } } }
+    });
+  }
+  renderHeatmap(entry);
+}
+
+const ucPick = $("uc");
+const referencePick = $("reference");
+DATA.ucs.forEach(unit => ucPick.appendChild(new Option(unit.uc, unit.uc)));
+$("uc-pick").hidden = DATA.ucs.length < 2;
+const byUc = value => DATA.ucs.find(unit => unit.uc === value);
+const entries = unit => [...(unit.current ? [unit.current] : []), ...unit.bills];
+const setHash = (unit, reference) => {
+  const params = new URLSearchParams();
+  params.set("uc", unit);
+  params.set("mes", reference);
+  location.hash = params.toString();
+};
+function select() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const unit = byUc(params.get("uc")) || DATA.ucs[0];
+  const available = entries(unit);
+  referencePick.replaceChildren(...available.map(
+    entry => new Option(entry.label, entry.reference)));
+  const entry = available.find(item => item.reference === params.get("mes")) || available[0];
+  ucPick.value = unit.uc;
+  referencePick.value = entry.reference;
+  render(unit, entry);
+}
+ucPick.addEventListener("change", () => {
+  const unit = byUc(ucPick.value);
+  setHash(unit.uc, entries(unit)[0].reference);
+});
+referencePick.addEventListener("change", () => setHash(ucPick.value, referencePick.value));
+window.addEventListener("hashchange", select);
+select();
+</script></body></html>

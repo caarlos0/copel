@@ -26,7 +26,7 @@
   body { font: 400 14px/1.75 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
 
   .wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
-  header { padding: 96px 0 0; }
+  header.wrap { padding: 96px 24px 0; }
   h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
   #sub { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
   #uc-pick { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px;
@@ -73,7 +73,10 @@
   footer a { color: var(--accent); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
 
-  @media (max-width: 640px) { header { padding-top: 64px; } section { margin: 56px 0; } }
+  @media (max-width: 640px) {
+    header.wrap { padding-top: 64px; }
+    section { margin: 56px 0; }
+  }
 
   /* Between tablet and the two-column breakpoint, let the single column use
      some of the slack rather than sitting at 720px in a 1000px window. */

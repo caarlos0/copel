@@ -5,7 +5,7 @@ import datetime
 import json
 import sys
 
-from . import config, report
+from . import aneel, bill, config, report
 from .api import Copel
 from .db import cobertura_ciclos, connect, stored_ucs, sync
 from .fmt import dd_mm_yyyy, num
@@ -13,6 +13,7 @@ from .fmt import dd_mm_yyyy, num
 USAGE = """Usage:
   copel sync           incremental update of copel.db (default)
   copel report [file]  HTML report with charts (needs a CDN to view)
+  copel bill [file]    monthly bill HTML with daily and hourly charts
   copel dia            daily kWh stored in the db (table)
   copel hora [D/M/Y]   hourly kWh for a day (default: yesterday)
   copel consumo        monthly consumption history from the API (table)
@@ -160,7 +161,34 @@ def cmd_report(c):
               f"{u['hourlyDays']} dias com dados horários")
 
 
+def cmd_bill(c):
+    out = sys.argv[2] if len(sys.argv) > 2 else config.BILL_PATH
+    con = connect()
+    stored = stored_ucs(c, con)
+    if not any(con.execute("SELECT 1 FROM consumo WHERE uc = ? LIMIT 1", (uc,)).fetchone()
+               for uc in stored):
+        con.close()
+        print("sem faturas ainda - rode 'sync' primeiro")
+        return
+    flags, warning = aneel.load_flags(config.ANEEL_FLAGS_PATH)
+    if warning:
+        print(f"aviso: {warning}", file=sys.stderr)
+    ucs = [bill.bill_uc(con, uc, flags) for uc in stored]
+    con.close()
+    ucs = [u for u in ucs if u["bills"]]
+    payload = {
+        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "ucs": ucs,
+    }
+    with open(out, "w") as f:
+        f.write(bill.render(payload))
+    print(f"gerado {out}")
+    for u in ucs:
+        print(f"  UC {u['uc']}: {len(u['bills'])} faturas")
+
+
 COMMANDS = {"sync": cmd_sync, "dia": cmd_dia, "hora": cmd_hora, "report": cmd_report,
+            "bill": cmd_bill,
             "consumo": cmd_consumo, "json": cmd_json, "csv": cmd_csv,
             "faturas": cmd_faturas}
 

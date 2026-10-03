@@ -9,9 +9,11 @@ captures/
 !.env.example
 config.json
 .copel_state.json*
+.copel_bandeiras.csv*
 rc_entries.json
 copel.db
 copel-report.html
+copel-bill.html
 
 # Build output.
 /copel

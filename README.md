@@ -79,6 +79,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/caarlos0/copel sync
 ```sh
 uv run copel sync            # default: update copel.db (monthly + daily + hourly)
 uv run copel report [file]   # single-file HTML report (pt-BR) with analysis + charts
+uv run copel bill [file]     # monthly bill HTML with a month/year selector
 uv run copel dia             # print stored daily kWh
 uv run copel hora [D/M/Y]    # hourly kWh for a day (default: yesterday)
 uv run copel consumo         # monthly history from the API (table)
@@ -107,6 +108,18 @@ internet access. It is an analysis, not just charts:
 
 Monthly comparisons are normalized to **kWh/day** using the billing dates, so
 longer cycles don't look like worse habits. Sections with no data are omitted.
+
+`bill` reads the same database and writes `copel-bill.html`. It embeds every
+stored bill and provides selectors for the reference month/year and, when
+needed, the UC. Each bill shows its billed kWh, BRL value, effective R$/kWh,
+the available daily readings across the actual billing period, and an hourly
+heatmap for every day captured by the hourly feed. When the open cycle has
+daily readings, it appears first with usage so far, daily average, projected
+close, remaining days, and a rough BRL estimate based on recent effective
+costs. The command also refreshes ANEEL's official tariff-flag history, caches
+it in `.copel_bandeiras.csv`, and matches every day of the billing cycle. A
+cycle that crosses a flag change shows each flag and its number of days;
+months not yet published by ANEEL are identified as missing instead of guessed.
 
 The layout is a single column up to 1040px and two columns above it, where the
 report widens to 1160px. Sections sharing a row are always the same height:
