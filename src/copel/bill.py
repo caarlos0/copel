@@ -9,12 +9,15 @@ from .fmt import dd_mm, dd_mm_yyyy, iso_date, parse_brl, to_date
 from .report import hourly_days
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bill.html")
+PDF_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bill_pdf.js")
 
 
 def render(payload):
     """Embed the payload in the template."""
-    with open(TEMPLATE) as f:
-        return f.read().replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False))
+    with open(TEMPLATE) as template, open(PDF_SCRIPT) as script:
+        return (template.read()
+                .replace("__PDF_SCRIPT__", script.read())
+                .replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False)))
 
 
 def _period_series(con, uc, start, end):

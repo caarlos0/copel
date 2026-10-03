@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -111,6 +113,12 @@ class BillTest(unittest.TestCase):
         self.assertEqual(payload["ucs"][0]["current"]["label"], "Ciclo atual")
         self.assertIn('<select id="reference">', html)
         self.assertIn('params.set("mes", reference)', html)
+        self.assertIn('id="pdf"', html)
+        self.assertIn("buildBillPDF(unit, entry, DATA.generated, billStats(entry))", html)
+        self.assertIn("function buildBillPDF(", html)
+        self.assertNotIn("__PDF_SCRIPT__", html)
+        self.assertNotIn("html2pdf", html)
+        self.assertNotIn("window.print()", html)
 
     def test_empty_database_does_not_write_a_page(self):
         config.DB_PATH = os.path.join(self.tmp.name, "empty.db")
@@ -120,6 +128,14 @@ class BillTest(unittest.TestCase):
         sys.argv = ["copel", "bill", out]
         self.assertIn("rode 'sync' primeiro", run(cli.cmd_bill, FakeCopel()))
         self.assertFalse(os.path.exists(out))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for PDF layout tests")
+    def test_pdf_layout(self):
+        result = subprocess.run(
+            ["node", "--test", os.path.join(os.path.dirname(__file__), "test_bill_pdf.js")],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

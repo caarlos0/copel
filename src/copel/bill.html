@@ -5,6 +5,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js"></script>
 <style>
   :root {
     color-scheme: light;
@@ -71,6 +72,7 @@
            border: 1px solid var(--border); border-radius: var(--radius); }
   footer.wrap { padding: 48px 24px 96px; color: var(--ink-3); font-size: 12.5px; }
   .footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 32px; }
+  #pdf-error { text-align: center; margin: 12px 0 0; }
   footer a { color: var(--accent); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
   @media (max-width: 640px) {
@@ -104,9 +106,11 @@
 </main>
 <footer class="wrap">
   <div class="footer-links">
+    <a href="#" id="pdf">baixar PDF</a>
     <a href="https://github.com/caarlos0/copel">github.com/caarlos0/copel</a>
     <a href="https://caarlos0.dev">caarlos0.dev</a>
   </div>
+  <p id="pdf-error" class="note" role="alert" hidden></p>
 </footer>
 <script>
 const DATA = __PAYLOAD__;
@@ -191,6 +195,23 @@ function flagStat(entry) {
   return { value: highest ? highest.name : "Pendente", tooltip: lines.join("\n") };
 }
 
+function billStats(entry) {
+  const stats = entry.kind === "current" ? entry.cards : [
+    { label: "Consumo faturado", value: entry.kwh == null ? "\u2014" : fmt(entry.kwh) + " kWh" },
+    { label: "Valor da fatura", value: money(entry.cost) },
+    {
+      label: "Custo efetivo",
+      value: entry.price == null ? "\u2014" : fmt(entry.price, 3) + " R$/kWh",
+      tooltip: entry.cost != null && entry.kwh
+        ? money(entry.cost) + " \u00f7 " + fmt(entry.kwh) + " kWh = "
+          + fmt(entry.price, 3) + " R$/kWh."
+        : null,
+    },
+  ];
+  const flag = flagStat(entry);
+  return [...stats, ...(flag ? [{ label: "Bandeira", value: flag.value, tooltip: flag.tooltip }] : [])];
+}
+
 function renderHeatmap(entry) {
   const host = $("hourly");
   hideTooltip();
@@ -260,24 +281,7 @@ function render(unit, entry) {
     status,
     document.createTextNode(" \u00b7 gerado em " + DATA.generated),
   );
-  const flag = flagStat(entry);
-  if (entry.kind === "current") {
-    const cards = entry.cards.map(item => card(item.label, item.value));
-    if (flag) cards.push(card("Bandeira", flag.value, flag.tooltip));
-    $("sec-cards").replaceChildren(...cards);
-  } else {
-    const cards = [
-      card("Consumo faturado", entry.kwh == null ? "\u2014" : fmt(entry.kwh) + " kWh"),
-      card("Valor da fatura", money(entry.cost)),
-      card("Custo efetivo", entry.price == null ? "\u2014" : fmt(entry.price, 3) + " R$/kWh",
-        entry.cost != null && entry.kwh
-          ? money(entry.cost) + " \u00f7 " + fmt(entry.kwh) + " kWh = "
-            + fmt(entry.price, 3) + " R$/kWh."
-          : null),
-    ];
-    if (flag) cards.push(card("Bandeira", flag.value, flag.tooltip));
-    $("sec-cards").replaceChildren(...cards);
-  }
+  $("sec-cards").replaceChildren(...billStats(entry).map(item => card(item.label, item.value, item.tooltip)));
 
   $("daily-note").textContent = entry.dailyDays + " de "
     + (entry.kind === "current" ? entry.elapsed + " dias decorridos" : (entry.days || 0) + " dias")
@@ -352,6 +356,32 @@ ucPick.addEventListener("change", () => {
   setHash(unit.uc, entries(unit)[0].reference);
 });
 referencePick.addEventListener("change", () => setHash(ucPick.value, referencePick.value));
+__PDF_SCRIPT__
+$("pdf").addEventListener("click", async event => {
+  event.preventDefault();
+  const link = event.currentTarget;
+  if (link.dataset.busy) return;
+  const label = link.textContent;
+  const unit = byUc(ucPick.value);
+  const entry = entries(unit).find(item => item.reference === referencePick.value);
+  const reference = entry.reference === "atual" ? "ciclo-atual" : entry.reference.replace("/", "-");
+  link.dataset.busy = "true";
+  link.textContent = "gerando PDF\u2026";
+  link.removeAttribute("href");
+  $("pdf-error").hidden = true;
+  try {
+    const pdf = buildBillPDF(unit, entry, DATA.generated, billStats(entry));
+    await pdf.save("copel-" + unit.uc + "-" + reference + ".pdf", { returnPromise: true });
+  } catch (error) {
+    console.error("Falha ao gerar PDF", error);
+    $("pdf-error").textContent = "Não foi possível gerar o PDF. Verifique a conexão e tente novamente.";
+    $("pdf-error").hidden = false;
+  } finally {
+    link.textContent = label;
+    link.href = "#";
+    delete link.dataset.busy;
+  }
+});
 window.addEventListener("hashchange", select);
 select();
 </script></body></html>

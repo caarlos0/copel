@@ -120,6 +120,10 @@ costs. The command also refreshes ANEEL's official tariff-flag history, caches
 it in `.copel_bandeiras.csv`, and matches every day of the billing cycle. A
 cycle that crosses a flag change shows each flag and its number of days;
 months not yet published by ANEEL are identified as missing instead of guessed.
+The footer's **baixar PDF** link generates and downloads the selected period
+directly in the browser, without opening the print dialog. The PDF has its own
+A4 layout, selectable text, vector charts, tariff-flag details, and numbered
+pages. It does not capture the browser viewport or split charts across pages.
 
 The layout is a single column up to 1040px and two columns above it, where the
 report widens to 1160px. Sections sharing a row are always the same height:
