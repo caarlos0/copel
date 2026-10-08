@@ -189,7 +189,30 @@ Static values (from the APK + Firebase Remote Config):
   UC — every kWh here is grid import, not total household consumption.
 - monthly per year:
   `GET {BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={YYYY}`
-  → `{"dadosConsumo":[{"mesReferencia","consumoTotalMes","valorFatura","consumoDia":[]}]}`
+  → `{"dadosConsumo":[{"mesReferencia","consumoTotalMes","valorFatura","consumoDia":[...]}]}`
+  **Fresh readings confirmed on 08/10/2026:** the open cycle now includes
+  `consumoDia` records with `dataRegistro` (day number only), `consumoTotalDia`,
+  and `consumoHora` (`horaRegistro: "HH:00"`, `consumo`). It supplied 06/10
+  with 24 hours and 07/10 through 20h, while the smart routes stopped at 05/10.
+  Hour sums matched the corresponding daily totals. Closed months checked
+  (2025 and January–September 2026) still had empty arrays.
+
+  Resolve day numbers against `dataInicioFaturamento` and
+  `dataFimFaturamento` (today for an open cycle), not the billing reference's
+  calendar month. Fail explicitly if a day has no unique date in that period.
+  Refresh these hourly snapshots on every sync; unlike the smart feed, absent
+  hours are omitted rather than zero-padded. `consumo_hora.source` distinguishes
+  `grafico` from `smart`, so the report preserves actual reported zeros.
+  Import daily totals only when all 24 hours are reported, keeping partial
+  days out of daily averages. Keep the old routes for history and fallback.
+  Open-cycle totals have no invoice amount/end date; cache them but never
+  show them as a finished invoice.
+
+  The same fresh data worked with both 4.7.0 and 4.7.4 headers; no key/header
+  rotation was needed. iOS 4.7.4 (07/10) added consumption widgets. Android
+  4.7.3 adds `/lista-ucs-gcp` as a binary string, but its full URL is unconfirmed;
+  it returned 404 directly under `BASE_API`. Do not treat that fragment as a
+  working endpoint.
 - available years: `GET {BASE_API}/grafico-consumo/anos-filtro?uc={uc}`
 - UC list: `GET {BASE_WWW}/uc/v3/listar`
 - invoices: `GET {BASE_WWW}/fatura/v3/documento/{cpf}/listar`
@@ -317,9 +340,10 @@ Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal
 - **Daily data lives on `www.copel.com/mblweb`, not the Apigee host.** All
   `api.copel.com/.../mbl-rei-api/v2/smart/...` probes 404 (that proxy only
   exposes `grafico-consumo` + `informe-consumo-gcp`).
-- **`informe-consumo-gcp` → `RIC19 "não é REI GCP"`** and `grafico-consumo`'s
-  `consumoDia` is empty for this UC. Daily comes only from
-  `v2/smart/consumo/mensal/{uc}/atual/listar`, which returns the current cycle.
+- **`informe-consumo-gcp` → `RIC19 "não é REI GCP"`** was observed in the
+  original investigation. `grafico-consumo`'s `consumoDia` was empty then,
+  but now supplies fresh daily/hourly readings (see Data endpoints).
+  The smart `atual` route remains useful for the rest of the current cycle.
 - **Hourly date format.** The `diario` route splits the date into non-zero-padded
   segments after a literal `data/`: `.../diario/{uc}/data/{d}/{m}/{yyyy}/listar`.
   Earlier guesses failed because `dd/MM/yyyy` in one segment hits Tomcat's

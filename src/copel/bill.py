@@ -34,7 +34,7 @@ def _period_series(con, uc, start, end):
     }
     daily = daily_series(stored, start, end)
     hourly = hourly_days(con.execute(
-        "SELECT data, hora, consumo_kwh FROM consumo_hora "
+        "SELECT data, hora, consumo_kwh, source FROM consumo_hora "
         "WHERE uc = ? AND data BETWEEN ? AND ? ORDER BY data, hora",
         (uc, start, end),
     ))
@@ -88,6 +88,8 @@ def bill_uc(con, uc, flags=None, as_of=None):
         (uc,),
     ))
     for reference, year, month, kwh, value, start, end in rows:
+        if start and not end and not value:
+            continue
         start = iso_date(start) if start else None
         end = iso_date(end) if end else None
         daily = []

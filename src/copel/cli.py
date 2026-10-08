@@ -1,5 +1,6 @@
 """Command line: argument dispatch and the commands themselves."""
 
+import contextlib
 import csv
 import datetime
 import json
@@ -7,7 +8,7 @@ import sys
 
 from . import aneel, bill, config, report
 from .api import Copel
-from .db import cobertura_ciclos, connect, stored_ucs, sync
+from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync
 from .fmt import dd_mm_yyyy, num
 
 USAGE = """Usage:
@@ -115,27 +116,30 @@ def cmd_hora(c):
     stored = False
     for i, uc in enumerate(c.all_ucs()):
         rows = c.consumo_hora(uc, d, m, y)
-        if i:
-            print()
-        print(f"UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
-        for r in rows:
-            print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
-        total = sum(r["consumo"] for r in rows)
-        print(f"\ntotal {total:.2f} kWh")
-        if total > 0:  # only store days that actually have hourly data
-            con = connect()
+        with contextlib.closing(connect()) as con:
+            if not any(r.get("source") == "grafico" for r in rows):
+                cached = con.execute(
+                    "SELECT hora, consumo_kwh FROM consumo_hora "
+                    "WHERE uc=? AND data=? AND source='grafico' ORDER BY hora",
+                    (uc, iso)).fetchall()
+                if cached:
+                    rows = [{"hora": hora, "consumo": kwh, "source": "grafico"}
+                            for hora, kwh in cached]
+            if i:
+                print()
+            print(f"UC {uc} - horário de {d:02d}/{m:02d}/{y}\n")
             for r in rows:
-                con.execute("""
-                    INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
-                    VALUES (?,?,?,?, datetime('now'))
-                    ON CONFLICT(uc, data, hora) DO UPDATE SET
-                        consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
-                """, (uc, iso, r["hora"], r["consumo"]))
-            con.commit()
-            con.close()
-            stored = True
-        else:
-            print("(tudo zerado - não salvo; este medidor não tem resolução horária)")
+                print(f"  {r['hora'][:5]}  {r['consumo']:>6}")
+            total = sum(r["consumo"] for r in rows)
+            print(f"\ntotal {total:.2f} kWh")
+            if len(rows) < 24:
+                print("(leitura parcial - nem todas as horas foram publicadas)")
+            if total > 0 or any(r.get("source") == "grafico" for r in rows):
+                save_hours(con, uc, iso, rows)
+                con.commit()
+                stored = True
+            else:
+                print("(tudo zerado - não salvo; este medidor não tem resolução horária)")
     if stored:
         print(f"\nsalvo em {config.DB_PATH}")
 

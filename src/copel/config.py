@@ -22,10 +22,10 @@ BASE_AUTH = "https://api.copel.com/appcopel/hol/pcm/pcm-auth-api"
 BASIC = "Basic bWJsYXBwMjU6QHI0KmEmVTNDTGN1TG8="
 X_API_KEY = "maN6gxYo1PKnJYR1T5wMc1KJ3AHS3GhwJj2mkwinG05TuI1E"
 
-# Hourly data is a lagged, rolling window (roughly the previous ~2 weeks). Look
+# Legacy smart hourly data is a lagged window (roughly the previous ~2 weeks). Look
 # back this many days each sync -- enough to cover the window and its lag, since
 # a day that falls out of it never returns data no matter how often it is asked.
-# Already-captured days are skipped.
+# Already-captured days are skipped here; fresh grafico-consumo hours are refreshed.
 HOURLY_LOOKBACK_DAYS = 21
 
 # Past billing cycles to re-fetch the daily series for, via the mesAnoRef

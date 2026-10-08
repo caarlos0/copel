@@ -1,5 +1,6 @@
 """HTTP client for Copel's private mobile API."""
 
+import datetime
 import json
 import secrets
 import urllib.error
@@ -7,6 +8,32 @@ import urllib.request
 
 from .config import (BASE_API, BASE_AUTH, BASE_WWW, BASIC, CPF, PASS,
                      X_API_KEY, cfg, load_state, save_state)
+from .fmt import iso_date, to_date
+
+
+def daily_readings(month, as_of=None):
+    """Resolve day-only records against the actual billing period."""
+    days = month.get("consumoDia") or []
+    if not days:
+        return
+    start = to_date(iso_date(month["dataInicioFaturamento"]))
+    end = (to_date(iso_date(month["dataFimFaturamento"]))
+           if month.get("dataFimFaturamento") else as_of or datetime.date.today())
+    dates = [start + datetime.timedelta(days=offset)
+             for offset in range((end - start).days + 1)]
+    for day in days:
+        number = int(day["dataRegistro"])
+        candidates = [date for date in dates if date.day == number]
+        if len(candidates) != 1:
+            raise SystemExit(
+                f"data da leitura {number:02d} não é única no ciclo "
+                f"{month['mesReferencia']} ({start:%d/%m/%Y}–{end:%d/%m/%Y})")
+        hours = [
+            {"hora": datetime.time.fromisoformat(h["horaRegistro"]).isoformat(),
+             "consumo": h["consumo"], "source": "grafico"}
+            for h in day.get("consumoHora") or []
+        ]
+        yield candidates[0].isoformat(), day["consumoTotalDia"], hours
 
 
 class Copel:
@@ -117,7 +144,7 @@ class Copel:
         return self._json("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
 
     def consumo_ano(self, uc, ano):
-        """Monthly consumption for one year."""
+        """Monthly consumption, including recent nested daily/hourly readings."""
         return self._json(
             "GET",
             f"{BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
@@ -153,6 +180,18 @@ class Copel:
             return []
 
     def consumo_hora(self, uc, day, month, year):
+        """Prefer the fresh nested readings, falling back to the smart feed."""
+        date = datetime.date(int(year), int(month), int(day))
+        for ano in self.anos(uc):
+            if int(ano) != date.year and not (date.month == 12 and int(ano) == date.year + 1):
+                continue
+            for m in self.consumo_ano(uc, ano):
+                for iso, _, hours in daily_readings(m):
+                    if iso == date.isoformat() and hours:
+                        return hours
+        return self.consumo_hora_smart(uc, day, month, year)
+
+    def consumo_hora_smart(self, uc, day, month, year):
         """Per-hour kWh for one day: [{"hora": "HH:00:00", "consumo": kWh}].
         Date parts are non-zero-padded. Note: many meters report daily totals
         only, so every hour may come back as 0."""

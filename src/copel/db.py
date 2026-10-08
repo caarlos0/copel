@@ -5,6 +5,7 @@ import json
 import sqlite3
 
 from . import config
+from .api import daily_readings
 from .config import (DAILY_BACKFILL_FLOOR, DAILY_BACKFILL_STOP_AFTER,
                      HOURLY_LOOKBACK_DAYS)
 from .fmt import iso_date, mes_ano
@@ -43,10 +44,13 @@ def connect():
             data        TEXT NOT NULL,             -- ISO YYYY-MM-DD
             hora        TEXT NOT NULL,             -- HH:00:00
             consumo_kwh REAL,
+            source      TEXT NOT NULL DEFAULT 'smart',
             updated_at  TEXT DEFAULT (datetime('now')),
             PRIMARY KEY (uc, data, hora)
         )
     """)
+    if "source" not in {r[1] for r in con.execute("PRAGMA table_info(consumo_hora)")}:
+        con.execute("ALTER TABLE consumo_hora ADD COLUMN source TEXT NOT NULL DEFAULT 'smart'")
     con.commit()
     return con
 
@@ -112,18 +116,37 @@ def cobertura_ciclos(con, uc):
     return out
 
 
-def sync(c, con):
+def save_hours(con, uc, iso, hours):
+    """Replace an hourly snapshot, preserving missing hours and its source."""
+    existing = con.execute(
+        "SELECT hora, consumo_kwh, source FROM consumo_hora "
+        "WHERE uc = ? AND data = ? ORDER BY hora", (uc, iso)).fetchall()
+    rows = sorted((r["hora"], r["consumo"], r.get("source", "smart")) for r in hours)
+    if rows != existing:
+        con.execute("DELETE FROM consumo_hora WHERE uc = ? AND data = ?", (uc, iso))
+        con.executemany(
+            "INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, source, updated_at) "
+            "VALUES (?,?,?,?,?,datetime('now'))",
+            [(uc, iso, hora, kwh, source) for hora, kwh, source in rows])
+    return not existing
+
+
+def sync(c, con, as_of=None):
     """Upsert monthly rows for every UC (re-fetching only the latest stored
-    year plus newer years), and upsert the current cycle's daily rows."""
+    year plus newer years), fresh nested readings, and legacy smart history."""
     ucs = c.all_ucs()
+    today = as_of or datetime.date.today()
     inserted = updated = day_ins = day_upd = day_feed = hour_days = 0
     for uc in ucs:
+        fresh = {}
         row = con.execute("SELECT MAX(ano) FROM consumo WHERE uc = ?", (uc,)).fetchone()
         max_year = row[0]
         anos = c.anos(uc)
         to_fetch = [a for a in anos if max_year is None or int(a) >= max_year]
         for ano in to_fetch:
             for m in c.consumo_ano(uc, ano):
+                for iso, total, hours in daily_readings(m, today):
+                    fresh[iso] = (total, hours)
                 mes, year = mes_ano(m["mesReferencia"])
                 existing = con.execute(
                     "SELECT raw_json FROM consumo WHERE uc = ? AND mes_referencia = ?",
@@ -158,7 +181,7 @@ def sync(c, con):
         # closed, so the mesAnoRef backfill is what keeps the history honest.
         dias = list(c.consumo_diario(uc))
         vazios = 0
-        for mes, ano in past_cycles():
+        for mes, ano in past_cycles(today):
             ciclo = c.consumo_diario_ref(uc, mes, ano)
             if ciclo:
                 dias += ciclo
@@ -167,11 +190,14 @@ def sync(c, con):
                 vazios += 1
                 if vazios >= DAILY_BACKFILL_STOP_AFTER:
                     break
+        dias = {iso_date(d["data"]): d["consumo"] for d in dias}
+        for iso, (total, hours) in fresh.items():
+            if ({h["hora"] for h in hours} == {f"{h:02d}:00:00" for h in range(24)}
+                    and all(h["consumo"] is not None for h in hours)):
+                dias[iso] = total
         day_feed += len(dias)
 
-        for d in dias:
-            iso = iso_date(d["data"])
-            kwh = d.get("consumo")
+        for iso, kwh in dias.items():
             existing = con.execute(
                 "SELECT consumo_kwh FROM consumo_dia WHERE uc = ? AND data = ?", (uc, iso)
             ).fetchone()
@@ -188,24 +214,20 @@ def sync(c, con):
                     consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
             """, (uc, iso, kwh))
 
-        # hourly consumption for the lagged rolling window
-        today = datetime.date.today()
+        for iso, (_, hours) in fresh.items():
+            if hours:
+                hour_days += save_hours(con, uc, iso, hours)
+
+        # Keep the legacy rolling window for days absent from the fresh feed.
         for i in range(1, HOURLY_LOOKBACK_DAYS + 1):
             dt = today - datetime.timedelta(days=i)
             iso = dt.isoformat()
             if con.execute("SELECT 1 FROM consumo_hora WHERE uc = ? AND data = ? LIMIT 1",
                            (uc, iso)).fetchone():
                 continue  # already captured
-            hours = c.consumo_hora(uc, dt.day, dt.month, dt.year)
+            hours = c.consumo_hora_smart(uc, dt.day, dt.month, dt.year)
             if not any(r.get("consumo", 0) for r in hours):
                 continue  # not available yet (recent lag) or no hourly resolution
-            for r in hours:
-                con.execute("""
-                    INSERT INTO consumo_hora (uc, data, hora, consumo_kwh, updated_at)
-                    VALUES (?,?,?,?, datetime('now'))
-                    ON CONFLICT(uc, data, hora) DO UPDATE SET
-                        consumo_kwh=excluded.consumo_kwh, updated_at=datetime('now')
-                """, (uc, iso, r["hora"], r.get("consumo")))
-            hour_days += 1
+            hour_days += save_hours(con, uc, iso, hours)
         con.commit()
     return ucs, (inserted, updated), (day_ins, day_upd, day_feed), hour_days

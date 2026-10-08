@@ -307,10 +307,11 @@ def cobertura(daily, hsum, disc, incompletos, ciclos=(), as_of=None):
     else:
         itens.append("Horário: sem dados — nem todo medidor publica essa série.")
     if disc:
-        raz = [d["hourly"] / d["daily"] for d in disc if d["daily"]]
+        raz = [d["hourly"] / d["daily"] for d in disc
+               if d["daily"] and d["hourly"] < d["daily"] - 0.02]
         if raz:
             itens.append(
-                f"Em {len(disc)} dias completos com as duas séries, o somatório horário dá "
+                f"Em {len(raz)} dias completos com as duas séries, o somatório horário dá "
                 f"apenas ~{num(sum(raz) / len(raz) * 100)}% do total diário. O feed horário "
                 f"pode cobrir só parte da instalação (por exemplo, uma das fases): use-o para "
                 f"ver o formato do consumo, não para medir kWh, estimar consumo de base ou "

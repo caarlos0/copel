@@ -24,15 +24,16 @@ def render(payload):
 
 
 def hourly_days(rows):
-    """Group stored hourly rows by day and hide a trailing unreported zero run."""
+    """Group hours, hiding only the legacy feed's trailing zero padding."""
     by_day = {}
-    for data, hora, kwh in rows:
-        by_day.setdefault(data, []).append((hora, kwh))
+    for data, hora, kwh, source in rows:
+        by_day.setdefault(data, []).append((hora, kwh, source))
 
     days = []
     for data, day_rows in by_day.items():
-        values = {int(hora[:2]): kwh for hora, kwh in day_rows}
-        last = max((hour for hour, kwh in values.items() if kwh), default=-1)
+        values = {int(hora[:2]): kwh for hora, kwh, _ in day_rows}
+        last = max((int(hora[:2]) for hora, kwh, source in day_rows
+                    if kwh is not None and (source == "grafico" or kwh)), default=-1)
         incomplete = last < 23 or any(values.get(hour) is None for hour in range(24))
         days.append({
             "data": data,
@@ -62,6 +63,8 @@ def report_uc(con, uc, as_of=None):
     for lbl, ano, mes, kwh, val, ini, fim in con.execute(
             "SELECT mes_referencia, ano, mes, consumo_kwh, valor_fatura, data_inicio, data_fim "
             "FROM consumo WHERE uc = ? ORDER BY ano, mes", (uc,)):
+        if ini and not fim and not val:
+            continue  # open-cycle readings are not a finished invoice
         ini, fim = (iso_date(ini) if ini else None), (iso_date(fim) if fim else None)
         dias = (to_date(fim) - to_date(ini)).days + 1 if ini and fim else None
         cost = parse_brl(val)
@@ -74,17 +77,13 @@ def report_uc(con, uc, as_of=None):
     daily = [{"data": r[0], "label": dd_mm(r[0]), "kwh": r[1]} for r in
              con.execute("SELECT data, consumo_kwh FROM consumo_dia "
                          "WHERE uc = ? AND consumo_kwh IS NOT NULL ORDER BY data", (uc,))]
-    hourly_rows = con.execute("SELECT data, hora, consumo_kwh FROM consumo_hora "
+    hourly_rows = con.execute("SELECT data, hora, consumo_kwh, source FROM consumo_hora "
                               "WHERE uc = ? ORDER BY data, hora", (uc,)).fetchall()
     hsum = {r[0]: round(r[1], 2) for r in
             con.execute("SELECT data, SUM(consumo_kwh) FROM consumo_hora "
                         "WHERE uc = ? AND consumo_kwh IS NOT NULL GROUP BY data", (uc,))}
 
-    # The feed sometimes stops mid-day and pads the rest with 0.00, and asking
-    # again later returns the same cut-off day. A house on grid supply always
-    # imports something at night, so a zero run reaching 23h is taken as not
-    # reported rather than as zero load. Midday zeros stay: they are real when
-    # solar covers the load.
+    # Legacy readings pad missing hours with zero; grafico-consumo omits them.
     hourly_series, incompletos = [], set()
     hourly = hourly_days(hourly_rows)
     prof, cnt = [0.0] * 24, [0] * 24

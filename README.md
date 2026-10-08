@@ -168,17 +168,32 @@ sqlite3 copel.db "SELECT data, hora, consumo_kwh FROM consumo_hora ORDER BY data
 
 ### Keeping history complete
 
-Both feeds are windowed, so run `sync` regularly (for example a daily
+The detailed feeds are windowed, so run `sync` regularly (for example a daily
 `cron`/`launchd` job) and the tables accumulate history over time:
 
-- **daily** comes from two routes: the open billing cycle, plus a backfill over
+- **fresh daily/hourly readings** come from the nested `consumoDia` and
+  `consumoHora` arrays in `grafico-consumo`. `sync` refreshes these snapshots
+  on every run, even for previously captured days. Day numbers are resolved
+  against the actual billing dates, including month/year boundaries.
+  Missing hours stay missing; reported zeros remain zero. Only fresh days with all
+  24 reported hours enter the daily table, so a partial day does not lower
+  daily averages or cycle projections. The `hora` command prefers this feed
+  and identifies partial readings. Once a fresh snapshot leaves the API
+  window, `hora` retains its cached readings instead of replacing them with
+  the legacy feed.
+- **daily history** still comes from two smart routes: the open billing cycle, plus a backfill over
   the past cycles Copel still serves (observed: the last **7**). `sync` walks
   back until the API refuses a few in a row, so a fresh database picks up
   roughly six months of daily history on its first run.
-- **hourly** is a lagged, rolling window (roughly the previous ~2 weeks); `sync`
+- **legacy hourly history** is a lagged, rolling window (roughly the previous ~2 weeks); `sync`
   looks back `HOURLY_LOOKBACK_DAYS` (21) and stores each day once it appears.
   Days older than the window never come back, so a longer lookback only costs
   requests. Some meters report daily totals only, so hourly may be empty.
+
+As observed on 8 October 2026, the fresh feed contained 6 October in full and
+7 October through 20:00, while both smart feeds stopped at 5 October. Closed
+months still had empty nested arrays; this is not a new historical backfill.
+Open-cycle monthly totals are cached but are not shown as finished invoices.
 
 > [!IMPORTANT]
 > Daily history older than ~7 billing cycles is **unrecoverable** — the API
@@ -197,7 +212,9 @@ Both feeds are windowed, so run `sync` regularly (for example a daily
 `copel.db`:
 
 - **`consumo_dia`** — `uc`, `data` (ISO `YYYY-MM-DD`), `consumo_kwh`, `updated_at`.
-- **`consumo_hora`** — `uc`, `data`, `hora` (`HH:00:00`), `consumo_kwh`, `updated_at`.
+- **`consumo_hora`** — `uc`, `data`, `hora` (`HH:00:00`), `consumo_kwh`,
+  `source` (`grafico` or `smart`), `updated_at`. Existing databases migrate
+  automatically, retaining their readings as `smart`.
 - **`consumo`** — monthly: `uc`, `mes_referencia`, `ano`, `mes`, `consumo_kwh`,
   `valor_fatura`, billing dates, and the full month object in `raw_json`.
 
@@ -210,9 +227,10 @@ Both feeds are windowed, so run `sync` regularly (for example a daily
    `{documento, copelId, deviceId, senha}` returns a short-lived `chaveAcesso`
    (~20 min).
 3. Read data with that token:
-   - daily: `GET /mblweb/ws/rest/v2/smart/consumo/mensal/{uc}/atual/listar`
-   - hourly: `GET /mblweb/ws/rest/v2/smart/consumo/diario/{uc}/data/{d}/{m}/{yyyy}/listar`
-   - monthly: `GET .../mbl-rei-api/grafico-consumo/uc/{uc}?anoReferencia={year}`
+   - monthly and fresh daily/hourly:
+     `GET .../mbl-rei-api/grafico-consumo/uc/{uc}?anoReferencia={year}`
+   - legacy daily: `GET /mblweb/ws/rest/v2/smart/consumo/mensal/{uc}/atual/listar`
+   - legacy hourly: `GET /mblweb/ws/rest/v2/smart/consumo/diario/{uc}/data/{d}/{m}/{yyyy}/listar`
 
    `uc` is auto-discovered from `GET /mblweb/ws/rest/uc/v3/listar`.
 
