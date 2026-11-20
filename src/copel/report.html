@@ -8,7 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js"></script>
 <style>
   :root {
-    color-scheme: light;
+    color-scheme: light dark;
     --bg: #fbfbfc;
     --surface: #ffffff;
     --border: #e6e8ec;
@@ -22,6 +22,21 @@
     --shadow-2: 0 1px 2px rgba(15,23,42,.05), 0 6px 16px rgba(15,23,42,.06),
                 0 16px 40px rgba(15,23,42,.05);
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f17;
+      --surface: #111827;
+      --border: #243044;
+      --ink: #f1f5f9;      /* 16.2:1 on surface, 17.5:1 on bg */
+      --ink-2: #cbd5e1;    /* 12.0:1, 12.9:1 */
+      --ink-3: #94a3b8;    /* 6.9:1, 7.5:1 */
+      --accent: #22d3ee;   /* 9.8:1, 10.6:1 */
+      --ocean: linear-gradient(135deg, #3b82f6 0%, #14b8a6 100%);
+      --shadow-1: 0 1px 2px rgba(0,0,0,.4), 0 2px 6px rgba(0,0,0,.3);
+      --shadow-2: 0 1px 2px rgba(0,0,0,.4), 0 6px 16px rgba(0,0,0,.35),
+                  0 16px 40px rgba(0,0,0,.3);
+    }
   }
   * { box-sizing: border-box; }
   body { font: 400 13px/1.65 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
@@ -242,35 +257,53 @@ const signedMoney = v => (v >= 0 ? "+" : "−") + "R$ " + fmt(Math.abs(v), 2);
 const dateLabel = value => value.split("-").reverse().join("/");
 const notas = (host, arr) => (arr || []).forEach(t => $(host).appendChild(el("p", "note", t)));
 
-// Essential comparison marks: 7.6:1 (muted) and 4.8:1 (faint) on white.
-const C = { ink: "#0f172a", ink2: "#475569", muted: "#475569", faint: "#64748b",
-  grid: "#eef0f4", accent: "#0e7490" };
+// Mirrors the CSS tokens. Chart marks need 3:1 on the surface: muted 7.6:1 and
+// faint 4.8:1 on white; muted 12.0:1 and faint 6.9:1 on the dark surface.
+const THEMES = {
+  light: { ink: "#0f172a", ink2: "#475569", muted: "#475569", faint: "#64748b",
+    grid: "#eef0f4", accent: "#0e7490", surface: "#ffffff", from: "#1e3a8a", to: "#0d9488" },
+  dark: { ink: "#f1f5f9", ink2: "#cbd5e1", muted: "#cbd5e1", faint: "#94a3b8",
+    grid: "#1f2937", accent: "#22d3ee", surface: "#111827", from: "#3b82f6", to: "#14b8a6" },
+};
+const scheme = matchMedia("(prefers-color-scheme: dark)");
+const C = {};
+// PDFs are always printed on white: map the live palette back to its light value.
+const lightColor = value => {
+  const key = Object.keys(C).find(name => C[name] === value);
+  return key ? THEMES.light[key] : value;
+};
 /* cool ocean gradient, deep blue into teal - the one accent, used for data only */
 const ocean = c => {
   const a = c.chart.chartArea;
   if (!a) return C.accent;
   const g = c.chart.ctx.createLinearGradient(a.left, a.top, a.right, a.bottom);
-  g.addColorStop(0, "#1e3a8a");
-  g.addColorStop(1, "#0d9488");
+  g.addColorStop(0, C.from);
+  g.addColorStop(1, C.to);
   return g;
 };
-Chart.defaults.color = C.ink2;
 Chart.defaults.font.family = '"JetBrains Mono", monospace';
 Chart.defaults.font.size = 11;
 Chart.defaults.locale = "pt-BR";
-Chart.defaults.borderColor = C.grid;
 Chart.defaults.plugins.legend.labels.boxWidth = 10;
 Chart.defaults.plugins.legend.labels.boxHeight = 10;
-Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
-                              border: { color: C.grid } });
 Chart.defaults.set("scales.category", { grid: { display: false } });
 
 const base = { responsive: true, maintainAspectRatio: false,
   plugins: { tooltip: {
-    backgroundColor: C.ink, padding: 12, cornerRadius: 8, displayColors: false,
+    padding: 12, cornerRadius: 8, displayColors: false,
     titleFont: { family: '"JetBrains Mono", monospace', weight: "700" },
     bodyFont: { family: '"JetBrains Mono", monospace' },
     callbacks: { label: c => c.dataset.label + ": " + fmt(c.parsed.y, 2) } } } };
+function applyTheme() {
+  Object.assign(C, THEMES[scheme.matches ? "dark" : "light"]);
+  Chart.defaults.color = C.ink2;
+  Chart.defaults.borderColor = C.grid;
+  Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
+                                border: { color: C.grid } });
+  Object.assign(base.plugins.tooltip,
+    { backgroundColor: C.ink, titleColor: C.surface, bodyColor: C.surface });
+}
+applyTheme();
 let charts = [];
 let pdfCharts = [];
 function chart(id, cfg, { labels = cfg.data.labels, precision = 2 } = {}) {
@@ -291,7 +324,7 @@ function chart(id, cfg, { labels = cfg.data.labels, precision = 2 } = {}) {
       label: dataset.label, type: dataset.type || cfg.type || "line", values: dataset.data,
       dash: dataset.borderDash?.map(length => length / 4),
       points: dataset.pointRadius > 0,
-      color: [dataset.borderColor, dataset.backgroundColor].find(value => typeof value === "string"),
+      color: lightColor([dataset.borderColor, dataset.backgroundColor].find(value => typeof value === "string")),
     })),
   });
 
@@ -512,6 +545,7 @@ const fromHash = () => byUc(new URLSearchParams(location.hash.slice(1)).get("uc"
 const select = U => { pick.value = U.uc; render(U); };
 pick.addEventListener("change", () => { location.hash = "uc=" + pick.value; });
 window.addEventListener("hashchange", () => select(fromHash() || DATA.ucs[0]));
+scheme.addEventListener?.("change", () => { applyTheme(); select(byUc(pick.value)); });
 __PDF_SCRIPT__
 $("pdf").addEventListener("click", event => {
   event.preventDefault();

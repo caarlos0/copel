@@ -148,6 +148,52 @@ test("report presentation in Chromium", { timeout: 30000 }, async t => {
     }
   });
 
+  await t.test("dark mode restyles the page and charts but keeps PDF charts light", async () => {
+    const lightPalette = ["#0f172a", "#475569", "#64748b", "#0e7490"];
+    const luminance = color => {
+      const rgb = color.slice(1).match(/../g).map(hex => parseInt(hex, 16) / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+      return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    };
+    const contrast = (a, b) => {
+      const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (high + .05) / (low + .05);
+    };
+    const setScheme = async value => {
+      await evaluate(`globalThis.themed = new Promise(resolve =>
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => resolve(true), {once:true})); true`);
+      await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+      await evaluate("themed");
+    };
+    const snapshot = () => evaluate(`({
+      background: getComputedStyle(document.body).backgroundColor,
+      surface: getComputedStyle(document.querySelector(".card")).backgroundColor,
+      accent: C.accent, surfaceColor: C.surface, marks: [C.muted, C.faint, C.accent, C.ink],
+      tooltip: charts[0].config.options.plugins.tooltip.backgroundColor,
+      pdf: pdfCharts.flatMap(plot => plot.datasets.map(dataset => dataset.color)).filter(Boolean),
+      charts: charts.length,
+    })`);
+
+    await setScheme("dark");
+    const dark = await snapshot();
+    assert.equal(dark.background, "rgb(11, 15, 23)");
+    assert.equal(dark.surface, "rgb(17, 24, 39)");
+    assert.equal(dark.tooltip, "#f1f5f9");
+    for (const color of dark.marks) {
+      assert.ok(contrast(color, dark.surfaceColor) >= 4.5, color + " is hard to see on the dark surface");
+    }
+    assert.ok(dark.charts > 0);
+    assert.ok(dark.pdf.length > 0);
+    for (const color of dark.pdf) assert.ok(lightPalette.includes(color), color + " leaked into the PDF");
+    assert.deepEqual(errors, []);
+
+    await setScheme("light");
+    const light = await snapshot();
+    assert.equal(light.background, "rgb(251, 251, 252)");
+    assert.equal(light.accent, "#0e7490");
+    assert.deepEqual(light.pdf, dark.pdf);
+  });
+
   await t.test("waterfalls retain signed effects in charts, tooltips and tables", async () => {
     for (const values of [[100, -40, 60], [-20, -30, -50], [-100, 50, -50]]) {
       const result = await evaluate(`(async () => {
