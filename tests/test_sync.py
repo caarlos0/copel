@@ -16,6 +16,12 @@ UC, OTHER = "111111", "222222"
 TODAY = datetime.date(2026, 10, 8)
 
 
+class FixedDate(datetime.date):
+    @classmethod
+    def today(cls):
+        return cls(TODAY.year, TODAY.month, TODAY.day)
+
+
 def reading(day, hours=24, value=1):
     return {
         "dataRegistro": f"{day:02d}",
@@ -40,6 +46,9 @@ def month(days=(), start="24/09/2026", end="", reference="10/2026"):
 
 class FreshFeedTest(unittest.TestCase):
     def setUp(self):
+        clock = mock.patch("copel.api.datetime.date", FixedDate)
+        clock.start()
+        self.addCleanup(clock.stop)
         patch = mock.patch.object(config, "DB_PATH", ":memory:")
         patch.start()
         self.addCleanup(patch.stop)
