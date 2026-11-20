@@ -88,6 +88,28 @@ Tokens live in `:root` in `src/copel/report.html`; use them, don't hardcode:
 - `--radius: 16px`, two stacked elevation shadows (`--shadow-1`, `--shadow-2`),
   `--mono` (JetBrains Mono) for everything
 
+Both pages follow the OS colour scheme (`color-scheme: light dark`). There is
+no toggle: `@media (prefers-color-scheme: dark)` re-declares the same tokens in
+`:root`, and nothing else in the CSS knows about the scheme. Dark values, with
+contrast on `--surface` / `--bg`:
+
+- `--bg #0b0f17`, `--surface #111827`, `--border #243044`
+- `--ink #f1f5f9` (16.2:1 / 17.5:1), `--ink-2 #cbd5e1` (12.0:1 / 12.9:1),
+  `--ink-3 #94a3b8` (6.9:1 / 7.5:1)
+- `--accent #22d3ee` (9.8:1 / 10.6:1), still the one accent
+- `--ocean` is `#3b82f6 → #14b8a6` (4.8:1 / 7.1:1 against the surface), lighter
+  so data fills stay visible; shadows are black-based
+
+Chart.js draws on canvas and cannot read CSS variables. The `THEMES` table in
+each page's script mirrors the tokens (keep both in sync), `applyTheme()` feeds
+it to `Chart.defaults`, and a `prefers-color-scheme` change listener re-renders.
+Colours that must follow the scheme in CSS (heatmap cells) use
+`color-mix(... var(--accent) ...)` instead of hardcoded RGB.
+
+**PDFs are always light.** They are printed on white, so `pdfCharts` in
+`report.html` maps every colour back to its `THEMES.light` value
+(`lightColor`). Never pass a live dark-mode colour to `pdf.js`.
+
 Layout is a centred column (`.wrap`) with sections separated by large vertical
 rhythm rather than rules or boxes. Below 1040px it is a **single column, max
 720px**; from 1040px it widens to **1160px**. **Every chart gets its own row at
@@ -102,11 +124,13 @@ has now bitten the footer and the main grid.
 Sections are hidden when their data is missing, so never pin anything with
 `grid-row`; let the grid auto-flow.
 
-Keep contrast accessible: any new colour needs ≥4.5:1 on white, checked, and
-noted like the tokens above.
+Keep contrast accessible: any new colour needs ≥4.5:1 on its surface (white in
+light mode, `--surface` in dark mode), checked, and noted like the tokens above.
 
 Verify visually before calling a change done — render it and look at it, at
-more than one width (1440, 1040, and just under the 1040 breakpoint):
+more than one width (1440, 1040, and just under the 1040 breakpoint), in both
+colour schemes (`--force-dark-mode --blink-settings=preferredColorScheme=1`
+for dark):
 
 ```sh
 uv run copel report

@@ -8,18 +8,31 @@
 <script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js"></script>
 <style>
   :root {
-    color-scheme: light;
+    color-scheme: light dark;
     --bg: #fbfbfc;
     --surface: #ffffff;
     --border: #e6e8ec;
-    --ink: #0f172a;
-    --ink-2: #475569;
-    --ink-3: #64748b;
-    --accent: #0e7490;
+    --ink: #0f172a;      /* 17.4:1 on white */
+    --ink-2: #475569;    /* 8.6:1 */
+    --ink-3: #64748b;    /* 5.6:1, smallest text */
+    --accent: #0e7490;   /* 5.0:1 */
     --ocean: linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%);
     --radius: 16px;
     --shadow-1: 0 1px 2px rgba(15,23,42,.05), 0 2px 6px rgba(15,23,42,.04);
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f17;
+      --surface: #111827;
+      --border: #243044;
+      --ink: #f1f5f9;      /* 16.2:1 on surface, 17.5:1 on bg */
+      --ink-2: #cbd5e1;    /* 12.0:1, 12.9:1 */
+      --ink-3: #94a3b8;    /* 6.9:1, 7.5:1 */
+      --accent: #22d3ee;   /* 9.8:1, 10.6:1 */
+      --ocean: linear-gradient(135deg, #3b82f6 0%, #14b8a6 100%);
+      --shadow-1: 0 1px 2px rgba(0,0,0,.4), 0 2px 6px rgba(0,0,0,.3);
+    }
   }
   * { box-sizing: border-box; }
   body { font: 400 14px/1.75 var(--mono); margin: 0; background: var(--bg); color: var(--ink); }
@@ -141,24 +154,36 @@ const money = value => value == null ? "\u2014" : value.toLocaleString(
   "pt-BR", { style: "currency", currency: "BRL" });
 const days = value => value + (value === 1 ? " dia" : " dias");
 const date = value => value.slice(8, 10) + "/" + value.slice(5, 7) + "/" + value.slice(0, 4);
-const C = { ink2: "#475569", grid: "#eef0f4", accent: "#0e7490" };
+// Mirrors the CSS tokens.
+const THEMES = {
+  light: { ink: "#0f172a", ink2: "#475569", surface: "#ffffff", grid: "#eef0f4",
+    accent: "#0e7490", from: "#1e3a8a", to: "#0d9488" },
+  dark: { ink: "#f1f5f9", ink2: "#cbd5e1", surface: "#111827", grid: "#1f2937",
+    accent: "#22d3ee", from: "#3b82f6", to: "#14b8a6" },
+};
+const scheme = matchMedia("(prefers-color-scheme: dark)");
+const C = {};
 const ocean = context => {
   const area = context.chart.chartArea;
   if (!area) return C.accent;
   const gradient = context.chart.ctx.createLinearGradient(area.left, area.top, area.right, area.bottom);
-  gradient.addColorStop(0, "#1e3a8a");
-  gradient.addColorStop(1, "#0d9488");
+  gradient.addColorStop(0, C.from);
+  gradient.addColorStop(1, C.to);
   return gradient;
 };
-Chart.defaults.color = C.ink2;
 Chart.defaults.font.family = '"JetBrains Mono", monospace';
 Chart.defaults.font.size = 11;
-Chart.defaults.borderColor = C.grid;
 Chart.defaults.plugins.legend.labels.boxWidth = 10;
 Chart.defaults.plugins.legend.labels.boxHeight = 10;
-Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
-                              border: { color: C.grid } });
 Chart.defaults.set("scales.category", { grid: { display: false } });
+function applyTheme() {
+  Object.assign(C, THEMES[scheme.matches ? "dark" : "light"]);
+  Chart.defaults.color = C.ink2;
+  Chart.defaults.borderColor = C.grid;
+  Chart.defaults.set("scale", { grid: { color: C.grid, tickColor: "transparent" },
+                                border: { color: C.grid } });
+}
+applyTheme();
 let dailyChart;
 let projectionChart;
 const hoverTooltip = el("div", "hover-tooltip");
@@ -255,7 +280,8 @@ function renderHeatmap(entry) {
         + String(hour).padStart(2, "0") + ":00";
       if (value != null) {
         const alpha = max ? .12 + .88 * value / max : .12;
-        cell.style.background = "rgba(14,116,144," + alpha.toFixed(3) + ")";
+        cell.style.background = "color-mix(in srgb, var(--accent) "
+          + (alpha * 100).toFixed(1) + "%, transparent)";
         cell.dataset.tooltip = fmt(value, 3) + " kWh";
       } else {
         cell.dataset.tooltip = "N\u00e3o publicado";
@@ -309,7 +335,8 @@ function render(unit, entry) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { tooltip: {
-        backgroundColor: "#0f172a", padding: 12, cornerRadius: 8, displayColors: false,
+        backgroundColor: C.ink, titleColor: C.surface, bodyColor: C.surface,
+        padding: 12, cornerRadius: 8, displayColors: false,
         callbacks: { label: context => "Consumo: " + fmt(context.parsed.y, 2) + " kWh" }
       } },
       scales: { y: { beginAtZero: true, title: { display: true, text: "kWh" } } }
@@ -377,5 +404,6 @@ $("pdf").addEventListener("click", event => {
     () => buildBillPDF(unit, entry, DATA.generated, billStats(entry)));
 });
 window.addEventListener("hashchange", select);
+scheme.addEventListener?.("change", () => { applyTheme(); select(); });
 select();
 </script></body></html>
