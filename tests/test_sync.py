@@ -181,17 +181,29 @@ class FreshFeedTest(unittest.TestCase):
             (month([reading(29), reading(1)], start="24/02/2024",
                    end="23/03/2024", reference="03/2024"),
              ["2024-02-29", "2024-03-01"]),
+            (month([reading(23), reading(24), reading(25, hours=11)],
+                   start="24/10/2026", end="24/11/2026", reference="11/2026"),
+             ["2026-11-23", "2026-11-24", "2026-11-25"]),
+            (month([reading(24), reading(25), reading(1), reading(24)],
+                   start="24/10/2026", end="24/11/2026", reference="11/2026"),
+             ["2026-10-24", "2026-10-25", "2026-11-01", "2026-11-24"]),
         ]
         for m, expected in cases:
             with self.subTest(reference=m["mesReferencia"]):
                 self.assertEqual([r[0] for r in api.daily_readings(m)], expected)
 
     def test_rejects_ambiguous_or_out_of_period_dates(self):
-        for day in (24, 32):
-            with self.subTest(day=day), self.assertRaisesRegex(
-                    SystemExit, "não é única no ciclo"):
+        cases = [
+            ([reading(24)], "24/11/2026"),
+            ([reading(32)], "24/11/2026"),
+            ([reading(20), reading(19)], "24/11/2026"),
+            ([reading(24), reading(25)], "25/11/2026"),
+        ]
+        for days, end in cases:
+            with self.subTest(days=[d["dataRegistro"] for d in days], end=end), \
+                    self.assertRaisesRegex(SystemExit, "não é única no ciclo"):
                 list(api.daily_readings(
-                    month([reading(day)], end="24/10/2026")))
+                    month(days, start="24/10/2026", end=end, reference="11/2026")))
 
     def test_hour_command_prefers_fresh_feed_and_reports_partial_data(self):
         client = api.Copel()

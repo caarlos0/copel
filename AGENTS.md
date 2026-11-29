@@ -221,9 +221,12 @@ Static values (from the APK + Firebase Remote Config):
   Hour sums matched the corresponding daily totals. Closed months checked
   (2025 and January–September 2026) still had empty arrays.
 
-  Resolve day numbers against `dataInicioFaturamento` and
-  `dataFimFaturamento` (today for an open cycle), not the billing reference's
-  calendar month. Fail explicitly if a day has no unique date in that period.
+  Resolve day numbers as a strictly increasing date sequence against
+  `dataInicioFaturamento` and `dataFimFaturamento` (today for an open cycle),
+  not the billing reference's calendar month; cycles can start and end on the
+  same day of the month (e.g. `24/10`–`24/11`), and closed cycles can include a
+  trailing partial reading on `dataFimFaturamento + 1 day`. Fail explicitly if
+  no unique sequence exists in that period.
   Refresh these hourly snapshots on every sync; unlike the smart feed, absent
   hours are omitted rather than zero-padded. `consumo_hora.source` distinguishes
   `grafico` from `smart`, so the report preserves actual reported zeros.

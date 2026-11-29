@@ -11,29 +11,54 @@ from .config import (BASE_API, BASE_AUTH, BASE_WWW, BASIC, CPF, PASS,
 from .fmt import iso_date, to_date
 
 
+def _resolve_dates(numbers, start, end):
+    by_day = {}
+    for offset in range((end - start).days + 1):
+        date = start + datetime.timedelta(days=offset)
+        by_day.setdefault(date.day, []).append(date)
+    dp = {date: [(date,)] for date in by_day.get(numbers[0], ())}
+    for number in numbers[1:]:
+        nxt = {}
+        for date in by_day.get(number, ()):
+            paths = [
+                path + (date,)
+                for prev, prev_paths in dp.items()
+                if prev < date
+                for path in prev_paths
+            ][:2]
+            if paths:
+                nxt[date] = paths
+        dp = nxt
+    return [path for paths in dp.values() for path in paths]
+
+
 def daily_readings(month, as_of=None):
     """Resolve day-only records against the actual billing period."""
     days = month.get("consumoDia") or []
     if not days:
         return
     start = to_date(iso_date(month["dataInicioFaturamento"]))
+    closed = bool(month.get("dataFimFaturamento"))
     end = (to_date(iso_date(month["dataFimFaturamento"]))
-           if month.get("dataFimFaturamento") else as_of or datetime.date.today())
-    dates = [start + datetime.timedelta(days=offset)
-             for offset in range((end - start).days + 1)]
-    for day in days:
-        number = int(day["dataRegistro"])
-        candidates = [date for date in dates if date.day == number]
-        if len(candidates) != 1:
-            raise SystemExit(
-                f"data da leitura {number:02d} não é única no ciclo "
-                f"{month['mesReferencia']} ({start:%d/%m/%Y}–{end:%d/%m/%Y})")
+           if closed else as_of or datetime.date.today())
+    numbers = [int(day["dataRegistro"]) for day in days]
+    solutions = _resolve_dates(numbers, start, end)
+    # Closed cycles can include a trailing partial reading on the day after
+    # dataFimFaturamento before the next cycle starts.
+    if not solutions and closed:
+        solutions = _resolve_dates(numbers, start, end + datetime.timedelta(days=1))
+    if len(solutions) != 1:
+        dias = ", ".join(f"{n:02d}" for n in numbers)
+        raise SystemExit(
+            f"data da leitura {dias} não é única no ciclo "
+            f"{month['mesReferencia']} ({start:%d/%m/%Y}–{end:%d/%m/%Y})")
+    for date, day in zip(solutions[0], days):
         hours = [
             {"hora": datetime.time.fromisoformat(h["horaRegistro"]).isoformat(),
              "consumo": h["consumo"], "source": "grafico"}
             for h in day.get("consumoHora") or []
         ]
-        yield candidates[0].isoformat(), day["consumoTotalDia"], hours
+        yield date.isoformat(), day["consumoTotalDia"], hours
 
 
 class Copel:
