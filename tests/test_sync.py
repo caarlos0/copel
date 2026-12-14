@@ -207,7 +207,7 @@ class FreshFeedTest(unittest.TestCase):
                     month(days, start="24/10/2026", end=end, reference="11/2026")))
 
     def test_hour_command_prefers_fresh_feed_and_reports_partial_data(self):
-        client = api.Copel()
+        client = api.Copel("00000000000", "senha")
         with mock.patch.object(client, "anos", return_value=[2026]), mock.patch.object(
                 client, "consumo_ano", return_value=self.months[UC]), mock.patch.object(
                 client, "consumo_hora_smart") as legacy:
@@ -229,7 +229,7 @@ class FreshFeedTest(unittest.TestCase):
             "SELECT COUNT(*), MIN(source) FROM consumo_hora").fetchone(), (21, "grafico"))
 
     def test_hour_command_falls_back_for_dates_missing_from_fresh_feed(self):
-        client = api.Copel()
+        client = api.Copel("00000000000", "senha")
         legacy_rows = [{"hora": "00:00:00", "consumo": 1}]
         with mock.patch.object(client, "anos", return_value=[2026]), mock.patch.object(
                 client, "consumo_ano", return_value=self.months[UC]), mock.patch.object(
@@ -253,7 +253,7 @@ class FreshFeedTest(unittest.TestCase):
             "WHERE data='2026-10-06'").fetchone(), (24, "grafico"))
 
     def test_hour_command_finds_december_readings_in_next_years_cycle(self):
-        client = api.Copel()
+        client = api.Copel("00000000000", "senha")
         months = [month([reading(31)], start="24/12/2025", end="23/01/2026",
                         reference="01/2026")]
         with mock.patch.object(client, "anos", return_value=[2025, 2026]), mock.patch.object(

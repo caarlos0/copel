@@ -56,7 +56,7 @@ def daily_series(stored, start, end):
     return result
 
 
-def report_uc(con, uc, as_of=None):
+def report_uc(con, uc, as_of=None, goal_pct=None):
     """Charts, insights and summary cards for one UC."""
     as_of = as_of or datetime.date.today()
     monthly = []
@@ -110,7 +110,7 @@ def report_uc(con, uc, as_of=None):
 
     conta = variacao_conta(monthly)
     ciclo = ciclo_atual(monthly, daily, as_of)
-    goal = meta(ciclo)
+    goal = meta(ciclo, goal_pct)
     tend = tendencia(daily)
     atipicos, dstats = dias_atipicos(daily)
     insights = [x for x in (tend, atipicos, ano_anterior(monthly),

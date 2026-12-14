@@ -2,12 +2,12 @@
 
 import datetime
 import json
+import os
 import secrets
 import urllib.error
 import urllib.request
 
-from .config import (BASE_API, BASE_AUTH, BASE_WWW, BASIC, CPF, PASS,
-                     X_API_KEY, cfg, load_state, save_state)
+from .config import BASE_API, BASE_AUTH, BASE_WWW, BASIC, X_API_KEY
 from .errors import CopelAPIError, CopelAuthError, CopelError
 from .fmt import iso_date, to_date
 
@@ -62,12 +62,45 @@ def daily_readings(month, as_of=None):
         yield date.isoformat(), day["consumoTotalDia"], hours
 
 
+def load_state(path):
+    """Persisted device pair. An unreadable or truncated file is treated as
+    absent, so a bad write cannot leave every command failing on startup."""
+    if not path:
+        return {}
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def save_state(path, state):
+    if not path:
+        return
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp, path)
+
+
 class Copel:
-    def __init__(self):
+    """A client for one Copel account.
+
+    `state_path` is where the registered device pair is kept between runs; with
+    None it lives in memory only, and a new device is registered per instance
+    unless `device_id` and `copel_id` are given. `uc` restricts `all_ucs` to a
+    single consumer unit."""
+
+    def __init__(self, cpf, password, *, state_path=None, device_id=None,
+                 copel_id=None, uc=None):
+        self._cpf = cpf
+        self._password = password
+        self._state_path = state_path
         self._chave = None
-        self._device_id = cfg("DEVICE_ID")
-        self._copel_id = cfg("COPEL_ID")
-        self._uc = cfg("UC")
+        self._device_id = device_id
+        self._copel_id = copel_id
+        self._uc = uc
 
     def _headers(self, chave=None):
         h = {
@@ -124,10 +157,11 @@ class Copel:
 
     @property
     def device_id(self):
-        """A device id registered to Copel. Taken from .env, else the persisted
+        """A device id registered to Copel. The one given, else the persisted
         synthetic one, else a freshly generated one (registered on first use)."""
         if not self._device_id:
-            self._device_id = load_state().get("device_id") or secrets.token_hex(32)
+            self._device_id = (load_state(self._state_path).get("device_id")
+                               or secrets.token_hex(32))
         return self._device_id
 
     @property
@@ -136,22 +170,24 @@ class Copel:
         registers only when there is none for this device; a login needs the
         copelId that device_id was registered with."""
         if not self._copel_id:
-            state = load_state()
+            state = load_state(self._state_path)
             if state.get("device_id") == self.device_id:
                 self._copel_id = state.get("copel_id")
         if not self._copel_id:
             self._copel_id = self._register(self.device_id)
-            save_state({"device_id": self.device_id, "copel_id": self._copel_id})
+            save_state(self._state_path,
+                       {"device_id": self.device_id, "copel_id": self._copel_id})
         return self._copel_id
 
     def login(self):
         """Mint a fresh chave-acesso from CPF + password."""
-        if not (CPF and PASS):
-            raise CopelAuthError("Set COPEL_CPF and COPEL_PASSWORD in .env")
+        if not (self._cpf and self._password):
+            raise CopelAuthError("CPF and password are required")
         status, body = self._call(
             "POST",
             f"{BASE_AUTH}/auth/authorize",
-            {"documento": CPF, "copelId": self.copel_id, "deviceId": self.device_id, "senha": PASS},
+            {"documento": self._cpf, "copelId": self.copel_id, "deviceId": self.device_id,
+             "senha": self._password},
         )
         message = f"login failed ({status}): {body[:200]}"
         if status in (401, 403):
@@ -177,7 +213,7 @@ class Copel:
         return self._json("GET", f"{BASE_WWW}/uc/v3/listar", chave=self.chave).get("listaUcs", [])
 
     def all_ucs(self):
-        """The UC from .env if set, else every UC on the account."""
+        """The UC given to the constructor, else every UC on the account."""
         return [self._uc] if self._uc else [u["numUC"] for u in self.ucs()]
 
     def anos(self, uc):
@@ -249,4 +285,4 @@ class Copel:
         return rows
 
     def faturas(self):
-        return self._json("GET", f"{BASE_WWW}/fatura/v3/documento/{CPF}/listar", chave=self.chave)
+        return self._json("GET", f"{BASE_WWW}/fatura/v3/documento/{self._cpf}/listar", chave=self.chave)

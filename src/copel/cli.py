@@ -4,12 +4,13 @@ import contextlib
 import csv
 import datetime
 import json
+import os
 import sys
 
 from . import aneel, bill, config, report
 from .api import Copel
 from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync
-from .errors import CopelError
+from .errors import CopelAuthError, CopelError
 from .fmt import dd_mm_yyyy, num
 
 USAGE = """Usage:
@@ -22,6 +23,29 @@ USAGE = """Usage:
   copel json           monthly history as JSON, one entry per UC
   copel faturas        invoices
   copel csv > out.csv  monthly history as CSV, with a leading uc column"""
+
+_ENV = None
+
+
+def cfg(key):
+    """A setting from ./.env, else from the environment. Read on first use."""
+    global _ENV
+    if _ENV is None:
+        _ENV = {}
+        path = os.path.join(config.ROOT, ".env")
+        if os.path.exists(path):
+            for line in open(path):
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    _ENV[k.strip()] = v.strip().strip('"').strip("'")
+    return _ENV.get(key) or os.environ.get(key)
+
+
+def client():
+    """The Copel client configured from .env, with its state in the cwd."""
+    return Copel(cfg("COPEL_CPF"), cfg("COPEL_PASSWORD"), state_path=config.STATE_PATH,
+                 device_id=cfg("DEVICE_ID"), copel_id=cfg("COPEL_ID"), uc=cfg("UC"))
 
 
 def cmd_sync(c):
@@ -148,7 +172,8 @@ def cmd_hora(c):
 def cmd_report(c):
     out = sys.argv[2] if len(sys.argv) > 2 else config.REPORT_PATH
     con = connect()
-    ucs = [report.report_uc(con, uc) for uc in stored_ucs(c, con)]
+    goal = float(cfg("META_REDUCAO_PCT") or 10)
+    ucs = [report.report_uc(con, uc, goal_pct=goal) for uc in stored_ucs(c, con)]
     con.close()
     ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
     if not ucs:
@@ -204,6 +229,10 @@ def main():
     if cmd not in COMMANDS:
         raise SystemExit(f"comando desconhecido: {cmd}\n\n{USAGE}")
     try:
-        COMMANDS[cmd](Copel())
+        COMMANDS[cmd](client())
+    except CopelAuthError as e:
+        if not (cfg("COPEL_CPF") and cfg("COPEL_PASSWORD")):
+            raise SystemExit("Set COPEL_CPF and COPEL_PASSWORD in .env") from None
+        raise SystemExit(str(e)) from None
     except CopelError as e:
         raise SystemExit(str(e)) from None
