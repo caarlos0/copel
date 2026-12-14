@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from . import aneel, bill, config, report
+from . import bill, config, report
 from .api import Copel
 from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync
 from .errors import CopelAuthError, CopelError
@@ -49,7 +49,7 @@ def client():
 
 
 def cmd_sync(c):
-    con = connect()
+    con = connect(config.DB_PATH)
     ucs, (m_ins, m_upd), (d_ins, d_upd, d_feed), h_days = sync(c, con)
     months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
     days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
@@ -109,7 +109,7 @@ def cmd_faturas(c):
 
 
 def cmd_dia(c):
-    con = connect()
+    con = connect(config.DB_PATH)
     per_uc = [(uc, con.execute("SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
                                (uc,)).fetchall()) for uc in stored_ucs(c, con)]
     con.close()
@@ -141,7 +141,7 @@ def cmd_hora(c):
     stored = False
     for i, uc in enumerate(c.all_ucs()):
         rows = c.consumo_hora(uc, d, m, y)
-        with contextlib.closing(connect()) as con:
+        with contextlib.closing(connect(config.DB_PATH)) as con:
             if not any(r.get("source") == "grafico" for r in rows):
                 cached = con.execute(
                     "SELECT hora, consumo_kwh FROM consumo_hora "
@@ -171,20 +171,11 @@ def cmd_hora(c):
 
 def cmd_report(c):
     out = sys.argv[2] if len(sys.argv) > 2 else config.REPORT_PATH
-    con = connect()
     goal = float(cfg("META_REDUCAO_PCT") or 10)
-    ucs = [report.report_uc(con, uc, goal_pct=goal) for uc in stored_ucs(c, con)]
-    con.close()
-    ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
+    ucs = report.write(config.DB_PATH, out, uc=c._uc, goal_pct=goal)
     if not ucs:
         print("sem dados ainda - rode 'sync' primeiro")
         return
-    payload = {
-        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
-        "ucs": ucs,
-    }
-    with open(out, "w") as f:
-        f.write(report.render(payload))
     print(f"gerado {out}")
     for u in ucs:
         days = sum(d["kwh"] is not None for d in u["daily"])
@@ -194,25 +185,12 @@ def cmd_report(c):
 
 def cmd_bill(c):
     out = sys.argv[2] if len(sys.argv) > 2 else config.BILL_PATH
-    con = connect()
-    stored = stored_ucs(c, con)
-    if not any(con.execute("SELECT 1 FROM consumo WHERE uc = ? LIMIT 1", (uc,)).fetchone()
-               for uc in stored):
-        con.close()
+    ucs, warning = bill.write(config.DB_PATH, out, config.ANEEL_FLAGS_PATH, uc=c._uc)
+    if ucs is None:
         print("sem faturas ainda - rode 'sync' primeiro")
         return
-    flags, warning = aneel.load_flags(config.ANEEL_FLAGS_PATH)
     if warning:
         print(f"aviso: {warning}", file=sys.stderr)
-    ucs = [bill.bill_uc(con, uc, flags) for uc in stored]
-    con.close()
-    ucs = [u for u in ucs if u["bills"]]
-    payload = {
-        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
-        "ucs": ucs,
-    }
-    with open(out, "w") as f:
-        f.write(bill.render(payload))
     print(f"gerado {out}")
     for u in ucs:
         print(f"  UC {u['uc']}: {len(u['bills'])} faturas")

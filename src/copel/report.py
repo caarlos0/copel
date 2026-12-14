@@ -1,5 +1,6 @@
 """Builds the report payload and renders it into the HTML template."""
 
+import contextlib
 import datetime
 import json
 import os
@@ -7,7 +8,7 @@ import os
 from .analysis import (ano_anterior, ciclo_atual, cobertura, custo_tendencia,
                        dias_atipicos, meta, perfil_semana, tendencia,
                        variacao_conta)
-from .db import cobertura_ciclos
+from .db import cobertura_ciclos, connect, stored_ucs
 from .fmt import MESES, dd_mm, dd_mm_yyyy, iso_date, money, num, parse_brl, to_date
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report.html")
@@ -21,6 +22,25 @@ def render(payload):
         return (template.read()
                 .replace("__PDF_SCRIPT__", shared.read() + "\n" + script.read())
                 .replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False)))
+
+
+def write(db_path, out_path, uc=None, goal_pct=None):
+    """Build the report from the database at `db_path` and write it to
+    `out_path`, for `uc` or every stored UC. Returns the per-UC payloads, or
+    None (writing nothing) when there is no data yet."""
+    with contextlib.closing(connect(db_path)) as con:
+        ucs = [report_uc(con, u, goal_pct=goal_pct)
+               for u in ([uc] if uc else stored_ucs(None, con))]
+    ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
+    if not ucs:
+        return None
+    payload = {
+        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "ucs": ucs,
+    }
+    with open(out_path, "w") as f:
+        f.write(render(payload))
+    return ucs
 
 
 def hourly_days(rows):

@@ -4,15 +4,15 @@ import datetime
 import json
 import sqlite3
 
-from . import config
 from .api import daily_readings
 from .config import (DAILY_BACKFILL_FLOOR, DAILY_BACKFILL_STOP_AFTER,
                      HOURLY_LOOKBACK_DAYS)
 from .fmt import iso_date, mes_ano
 
 
-def connect():
-    con = sqlite3.connect(config.DB_PATH)
+def connect(path):
+    """Open the database at `path`, creating or migrating the schema."""
+    con = sqlite3.connect(path)
     con.execute("""
         CREATE TABLE IF NOT EXISTS consumo (
             uc              TEXT NOT NULL,

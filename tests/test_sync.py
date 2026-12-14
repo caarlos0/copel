@@ -53,7 +53,7 @@ class FreshFeedTest(unittest.TestCase):
         patch = mock.patch.object(config, "DB_PATH", ":memory:")
         patch.start()
         self.addCleanup(patch.stop)
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
         self.months = {UC: [month([reading(6), reading(7, hours=21)])]}
         self.client = mock.Mock(spec=api.Copel)
@@ -271,7 +271,7 @@ class FreshFeedTest(unittest.TestCase):
                             (UC, "2026-10-05", "23:00:00", 1, "original"))
             with mock.patch.object(config, "DB_PATH", path):
                 for _ in range(2):
-                    con = db.connect()
+                    con = db.connect(config.DB_PATH)
                     try:
                         self.assertEqual(con.execute(
                             "SELECT consumo_kwh,source,updated_at FROM consumo_hora"

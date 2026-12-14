@@ -44,7 +44,7 @@ class BillTest(unittest.TestCase):
         old = config.DB_PATH
         self.addCleanup(lambda: setattr(config, "DB_PATH", old))
         config.DB_PATH = os.path.join(self.tmp.name, "test.db")
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
         self.con.execute(
             "INSERT INTO consumo (uc, mes_referencia, ano, mes, consumo_kwh, "
@@ -121,7 +121,7 @@ class BillTest(unittest.TestCase):
         old_argv = sys.argv
         self.addCleanup(lambda: setattr(sys, "argv", old_argv))
         sys.argv = ["copel", "bill", out]
-        with mock.patch("copel.cli.aneel.load_flags", return_value=({}, None)):
+        with mock.patch("copel.aneel.load_flags", return_value=({}, None)):
             self.assertIn("1 faturas", run(cli.cmd_bill, FakeCopel()))
         with open(out) as f:
             html = f.read()
