@@ -207,6 +207,31 @@ Open-cycle monthly totals are cached but are not shown as finished invoices.
 > low month. Use the **monthly** chart, which comes from the invoice, to compare
 > cycles; use the daily series for shape within a cycle.
 
+## Using as a library
+
+The package is also importable. The library reads no `.env` and no environment
+variables: credentials and paths are arguments.
+
+```python
+from copel import Copel, CopelAuthError, CopelError, sync
+
+client = Copel(cpf, password, state_path="/data/.copel_state.json")
+try:
+    summary = sync(client, "/data/copel.db")  # same work as `copel sync`
+except CopelAuthError:
+    ...  # wrong CPF or password
+except CopelError as e:
+    ...  # CopelAPIError has .status and .body
+print(summary.daily_inserted, summary.hourly_days)
+```
+
+`state_path` keeps the registered device pair between runs; with `None` it
+lives in memory and each new `Copel` registers a fresh device. `uc=` restricts
+the client to one consumer unit, and `device_id=` / `copel_id=` pin a known
+pair. Errors are `CopelAuthError` (login refused) and `CopelAPIError`
+(unexpected status or body), both subclasses of `CopelError`. Network failures
+surface as the standard library's `OSError` subclasses.
+
 ## Database
 
 `copel.db`:
@@ -238,14 +263,15 @@ Open-cycle monthly totals are cached but are not shown as finished invoices.
 
 ```
 src/copel/
-  config.py     paths, .env, and the static app values from the APK
+  config.py     the CLI's default paths and the static app values from the APK
   api.py        the HTTP client (device registration, login, data endpoints)
+  errors.py     CopelError, CopelAuthError, CopelAPIError
   db.py         SQLite schema, the sync routine, stored-data lookups
   fmt.py        pt-BR number/date formatting and the date shapes in play
   analysis.py   the findings: bill change, cycle projection, goal, trends
   report.py     builds the report payload and fills the template
   report.html   the report template, with __PAYLOAD__ swapped in
-  cli.py        command dispatch and the commands themselves
+  cli.py        .env loading, command dispatch and the commands themselves
 ```
 
 ## Releasing

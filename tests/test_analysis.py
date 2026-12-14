@@ -23,7 +23,7 @@ class HourlyTruncationTest(unittest.TestCase):
         old = config.DB_PATH
         self.addCleanup(lambda: setattr(config, "DB_PATH", old))
         config.DB_PATH = os.path.join(tmp.name, "t.db")
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
         # a complete day with a solar-covered midday, and a day the feed cut at 12h
         full = [1.0] * 24
@@ -77,7 +77,7 @@ class NextBillEstimateTest(unittest.TestCase):
         old = config.DB_PATH
         self.addCleanup(lambda: setattr(config, "DB_PATH", old))
         config.DB_PATH = os.path.join(tmp.name, "t.db")
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
 
         for mes, kwh, value, inicio, fim in (
@@ -186,7 +186,7 @@ class CoberturaCiclosTest(unittest.TestCase):
         old = config.DB_PATH
         self.addCleanup(lambda: setattr(config, "DB_PATH", old))
         config.DB_PATH = os.path.join(tmp.name, "t.db")
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
 
     def cycle(self, mes, ano, kwh, inicio, fim):

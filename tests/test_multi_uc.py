@@ -40,7 +40,7 @@ class FakeCopel:
 
 def seed(db_path):
     config.DB_PATH = db_path
-    con = db.connect()
+    con = db.connect(config.DB_PATH)
     for uc, kwh in ((A, 100.0), (B, 200.0)):
         con.execute("INSERT INTO consumo (uc, mes_referencia, ano, mes, consumo_kwh,"
                     " valor_fatura, data_inicio, data_fim, dias, raw_json, updated_at)"
@@ -113,7 +113,7 @@ class MultiUCTest(unittest.TestCase):
     def test_bill_embeds_every_uc(self):
         out = os.path.join(self.tmp.name, "bill.html")
         sys.argv = ["copel", "bill", out]
-        with mock.patch("copel.cli.aneel.load_flags", return_value=({}, None)):
+        with mock.patch("copel.aneel.load_flags", return_value=({}, None)):
             run(cli.cmd_bill, FakeCopel())
         with open(out) as f:
             html = f.read()

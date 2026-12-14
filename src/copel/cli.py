@@ -4,11 +4,13 @@ import contextlib
 import csv
 import datetime
 import json
+import os
 import sys
 
-from . import aneel, bill, config, report
+from . import bill, config, report
 from .api import Copel
-from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync
+from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync_path
+from .errors import CopelAuthError, CopelError
 from .fmt import dd_mm_yyyy, num
 
 USAGE = """Usage:
@@ -22,10 +24,34 @@ USAGE = """Usage:
   copel faturas        invoices
   copel csv > out.csv  monthly history as CSV, with a leading uc column"""
 
+_ENV = None
+
+
+def cfg(key):
+    """A setting from ./.env, else from the environment. Read on first use."""
+    global _ENV
+    if _ENV is None:
+        _ENV = {}
+        path = os.path.join(config.ROOT, ".env")
+        if os.path.exists(path):
+            for line in open(path):
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    _ENV[k.strip()] = v.strip().strip('"').strip("'")
+    return _ENV.get(key) or os.environ.get(key)
+
+
+def client():
+    """The Copel client configured from .env, with its state in the cwd."""
+    return Copel(cfg("COPEL_CPF"), cfg("COPEL_PASSWORD"), state_path=config.STATE_PATH,
+                 device_id=cfg("DEVICE_ID"), copel_id=cfg("COPEL_ID"), uc=cfg("UC"))
+
 
 def cmd_sync(c):
-    con = connect()
-    ucs, (m_ins, m_upd), (d_ins, d_upd, d_feed), h_days = sync(c, con)
+    s = sync_path(c, config.DB_PATH)
+    ucs = s.ucs
+    con = connect(config.DB_PATH)
     months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
     days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
     last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
@@ -34,11 +60,13 @@ def cmd_sync(c):
     avisos = [(uc, c) for uc in ucs for c in cobertura_ciclos(con, uc) if not c["completo"]]
     con.close()
     print(f"UCs sincronizadas: {', '.join(ucs)}")
-    print(f"mensal:  +{m_ins} novos, {m_upd} atualizados ({months} no total)")
-    print(f"diário:  +{d_ins} novos, {d_upd} atualizados ({days} no total, último {last_day})")
-    print(f"horário: +{h_days} dias novos ({hours} horas em {hour_days} dias)")
+    print(f"mensal:  +{s.monthly_inserted} novos, {s.monthly_updated} atualizados "
+          f"({months} no total)")
+    print(f"diário:  +{s.daily_inserted} novos, {s.daily_updated} atualizados "
+          f"({days} no total, último {last_day})")
+    print(f"horário: +{s.hourly_days} dias novos ({hours} horas em {hour_days} dias)")
     print(f"banco: {config.DB_PATH}")
-    if not d_feed:
+    if not s.daily_feed:
         print("\naviso: nenhum dia veio do feed diário, nem do ciclo aberto nem do\n"
               "  histórico. Verifique o login e a conectividade.")
     if avisos:
@@ -84,7 +112,7 @@ def cmd_faturas(c):
 
 
 def cmd_dia(c):
-    con = connect()
+    con = connect(config.DB_PATH)
     per_uc = [(uc, con.execute("SELECT data, consumo_kwh FROM consumo_dia WHERE uc = ? ORDER BY data",
                                (uc,)).fetchall()) for uc in stored_ucs(c, con)]
     con.close()
@@ -116,7 +144,7 @@ def cmd_hora(c):
     stored = False
     for i, uc in enumerate(c.all_ucs()):
         rows = c.consumo_hora(uc, d, m, y)
-        with contextlib.closing(connect()) as con:
+        with contextlib.closing(connect(config.DB_PATH)) as con:
             if not any(r.get("source") == "grafico" for r in rows):
                 cached = con.execute(
                     "SELECT hora, consumo_kwh FROM consumo_hora "
@@ -146,19 +174,11 @@ def cmd_hora(c):
 
 def cmd_report(c):
     out = sys.argv[2] if len(sys.argv) > 2 else config.REPORT_PATH
-    con = connect()
-    ucs = [report.report_uc(con, uc) for uc in stored_ucs(c, con)]
-    con.close()
-    ucs = [u for u in ucs if u["monthly"] or u["daily"] or u["hourlySeries"]]
+    goal = float(cfg("META_REDUCAO_PCT") or 10)
+    ucs = report.write(config.DB_PATH, out, uc=c._uc, goal_pct=goal)
     if not ucs:
         print("sem dados ainda - rode 'sync' primeiro")
         return
-    payload = {
-        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
-        "ucs": ucs,
-    }
-    with open(out, "w") as f:
-        f.write(report.render(payload))
     print(f"gerado {out}")
     for u in ucs:
         days = sum(d["kwh"] is not None for d in u["daily"])
@@ -168,25 +188,12 @@ def cmd_report(c):
 
 def cmd_bill(c):
     out = sys.argv[2] if len(sys.argv) > 2 else config.BILL_PATH
-    con = connect()
-    stored = stored_ucs(c, con)
-    if not any(con.execute("SELECT 1 FROM consumo WHERE uc = ? LIMIT 1", (uc,)).fetchone()
-               for uc in stored):
-        con.close()
+    ucs, warning = bill.write(config.DB_PATH, out, config.ANEEL_FLAGS_PATH, uc=c._uc)
+    if ucs is None:
         print("sem faturas ainda - rode 'sync' primeiro")
         return
-    flags, warning = aneel.load_flags(config.ANEEL_FLAGS_PATH)
     if warning:
         print(f"aviso: {warning}", file=sys.stderr)
-    ucs = [bill.bill_uc(con, uc, flags) for uc in stored]
-    con.close()
-    ucs = [u for u in ucs if u["bills"]]
-    payload = {
-        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
-        "ucs": ucs,
-    }
-    with open(out, "w") as f:
-        f.write(bill.render(payload))
     print(f"gerado {out}")
     for u in ucs:
         print(f"  UC {u['uc']}: {len(u['bills'])} faturas")
@@ -202,4 +209,11 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
     if cmd not in COMMANDS:
         raise SystemExit(f"comando desconhecido: {cmd}\n\n{USAGE}")
-    COMMANDS[cmd](Copel())
+    try:
+        COMMANDS[cmd](client())
+    except CopelAuthError as e:
+        if not (cfg("COPEL_CPF") and cfg("COPEL_PASSWORD")):
+            raise SystemExit("Set COPEL_CPF and COPEL_PASSWORD in .env") from None
+        raise SystemExit(str(e)) from None
+    except CopelError as e:
+        raise SystemExit(str(e)) from None

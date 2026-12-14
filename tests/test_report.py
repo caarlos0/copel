@@ -28,7 +28,7 @@ class ReportTest(unittest.TestCase):
         goal = mock.patch.object(analysis, "META_PCT", 10)
         goal.start()
         self.addCleanup(goal.stop)
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
 
     def month(self, kwh=300, cost="R$ 300,00", month=9, uc=UC):

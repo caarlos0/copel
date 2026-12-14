@@ -12,10 +12,15 @@ static app values below are the same for every install and are already in
 
 ## Layout and commands
 
-A uv project, stdlib only. Code lives in `src/copel/`: `config.py` (paths,
-`.env`, static app values), `api.py` (HTTP client), `db.py` (schema + sync),
+A uv project, stdlib only. Code lives in `src/copel/`: `config.py` (CLI
+default paths, static app values), `api.py` (HTTP client), `errors.py`
+(exceptions), `db.py` (schema + sync),
 `fmt.py` (pt-BR formatting), `analysis.py` (the report's findings),
-`report.py` + `report.html` (the report), `cli.py` (dispatch).
+`report.py` + `report.html` (the report), `cli.py` (`.env` + dispatch).
+
+The package is a library too: only `cli.py` reads `.env` or the environment,
+and only `cli.py` raises `SystemExit`. Everything else takes credentials and
+paths as arguments and raises `copel.errors.CopelError` subclasses.
 
 ```sh
 uv run copel sync                          # or report / dia / hora / consumo / ...
@@ -354,6 +359,10 @@ Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal
   `chaveAcesso` is a JWT `sub: "<cpf>;<copelId>;<sha256 device hash>"`. The
   `(copelId, deviceId)` must be a matched pair from one registration, else
   `0026 "Identificador Copel e dispositivo não conferem"`.
+- **Login failures are `401`** with a business code in the body (observed
+  14/12/2026): wrong password `2121 "Senha inválida."`, unknown CPF `2122
+  "Cadastro não autenticado, ..."`. A single wrong attempt did not lock the
+  account. The library maps 401/403 on login to `CopelAuthError`.
 
 ## Gotchas and dead ends
 

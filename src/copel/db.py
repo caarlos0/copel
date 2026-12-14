@@ -1,18 +1,20 @@
 """SQLite schema, the sync routine and stored-data lookups."""
 
+import contextlib
+import dataclasses
 import datetime
 import json
 import sqlite3
 
-from . import config
 from .api import daily_readings
 from .config import (DAILY_BACKFILL_FLOOR, DAILY_BACKFILL_STOP_AFTER,
                      HOURLY_LOOKBACK_DAYS)
 from .fmt import iso_date, mes_ano
 
 
-def connect():
-    con = sqlite3.connect(config.DB_PATH)
+def connect(path):
+    """Open the database at `path`, creating or migrating the schema."""
+    con = sqlite3.connect(path)
     con.execute("""
         CREATE TABLE IF NOT EXISTS consumo (
             uc              TEXT NOT NULL,
@@ -231,3 +233,24 @@ def sync(c, con, as_of=None):
             hour_days += save_hours(con, uc, iso, hours)
         con.commit()
     return ucs, (inserted, updated), (day_ins, day_upd, day_feed), hour_days
+
+
+@dataclasses.dataclass(frozen=True)
+class SyncSummary:
+    """What one sync wrote. `daily_feed` is how many days the API served in
+    total; zero means no daily data came back at all."""
+
+    ucs: list
+    monthly_inserted: int
+    monthly_updated: int
+    daily_inserted: int
+    daily_updated: int
+    daily_feed: int
+    hourly_days: int
+
+
+def sync_path(client, db_path, as_of=None):
+    """Run a full sync into the database at `db_path`, as `copel sync` does."""
+    with contextlib.closing(connect(db_path)) as con:
+        ucs, (m_ins, m_upd), (d_ins, d_upd, d_feed), h_days = sync(client, con, as_of)
+    return SyncSummary(ucs, m_ins, m_upd, d_ins, d_upd, d_feed, h_days)

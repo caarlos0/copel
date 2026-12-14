@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from copel import api, bill, cli, config, db, report
+from copel.errors import CopelError
 
 UC, OTHER = "111111", "222222"
 TODAY = datetime.date(2026, 10, 8)
@@ -52,7 +53,7 @@ class FreshFeedTest(unittest.TestCase):
         patch = mock.patch.object(config, "DB_PATH", ":memory:")
         patch.start()
         self.addCleanup(patch.stop)
-        self.con = db.connect()
+        self.con = db.connect(config.DB_PATH)
         self.addCleanup(self.con.close)
         self.months = {UC: [month([reading(6), reading(7, hours=21)])]}
         self.client = mock.Mock(spec=api.Copel)
@@ -201,12 +202,12 @@ class FreshFeedTest(unittest.TestCase):
         ]
         for days, end in cases:
             with self.subTest(days=[d["dataRegistro"] for d in days], end=end), \
-                    self.assertRaisesRegex(SystemExit, "não é única no ciclo"):
+                    self.assertRaisesRegex(CopelError, "não é única no ciclo"):
                 list(api.daily_readings(
                     month(days, start="24/10/2026", end=end, reference="11/2026")))
 
     def test_hour_command_prefers_fresh_feed_and_reports_partial_data(self):
-        client = api.Copel()
+        client = api.Copel("00000000000", "senha")
         with mock.patch.object(client, "anos", return_value=[2026]), mock.patch.object(
                 client, "consumo_ano", return_value=self.months[UC]), mock.patch.object(
                 client, "consumo_hora_smart") as legacy:
@@ -228,7 +229,7 @@ class FreshFeedTest(unittest.TestCase):
             "SELECT COUNT(*), MIN(source) FROM consumo_hora").fetchone(), (21, "grafico"))
 
     def test_hour_command_falls_back_for_dates_missing_from_fresh_feed(self):
-        client = api.Copel()
+        client = api.Copel("00000000000", "senha")
         legacy_rows = [{"hora": "00:00:00", "consumo": 1}]
         with mock.patch.object(client, "anos", return_value=[2026]), mock.patch.object(
                 client, "consumo_ano", return_value=self.months[UC]), mock.patch.object(
@@ -252,7 +253,7 @@ class FreshFeedTest(unittest.TestCase):
             "WHERE data='2026-10-06'").fetchone(), (24, "grafico"))
 
     def test_hour_command_finds_december_readings_in_next_years_cycle(self):
-        client = api.Copel()
+        client = api.Copel("00000000000", "senha")
         months = [month([reading(31)], start="24/12/2025", end="23/01/2026",
                         reference="01/2026")]
         with mock.patch.object(client, "anos", return_value=[2025, 2026]), mock.patch.object(
@@ -270,7 +271,7 @@ class FreshFeedTest(unittest.TestCase):
                             (UC, "2026-10-05", "23:00:00", 1, "original"))
             with mock.patch.object(config, "DB_PATH", path):
                 for _ in range(2):
-                    con = db.connect()
+                    con = db.connect(config.DB_PATH)
                     try:
                         self.assertEqual(con.execute(
                             "SELECT consumo_kwh,source,updated_at FROM consumo_hora"

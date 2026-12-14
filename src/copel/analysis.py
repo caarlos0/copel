@@ -2,9 +2,12 @@
 
 import datetime
 
-from .config import META_PCT
 from .fmt import (dd_mm, dd_mm_yyyy, money, money_signed, next_month, num,
                   pct_signed, quartiles, to_date)
+
+# "finish the cycle N% below the previous one" - the goal turned into a daily
+# allowance by meta(). The CLI overrides it with META_REDUCAO_PCT from .env.
+META_PCT = 10.0
 
 
 def variacao_conta(monthly):
@@ -159,15 +162,17 @@ def ciclo_atual(monthly, daily, as_of=None):
     }
 
 
-def meta(ciclo):
-    """Turn the reduction goal into a kWh/day allowance for the rest of the cycle."""
+def meta(ciclo, pct=None):
+    """Turn the reduction goal (`pct`, default META_PCT) into a kWh/day
+    allowance for the rest of the cycle."""
     if not ciclo or not ciclo["base"] or not ciclo["restantes"]:
         return None
-    alvo = ciclo["base"] * (1 - META_PCT / 100)
+    pct = META_PCT if pct is None else pct
+    alvo = ciclo["base"] * (1 - pct / 100)
     consumido = ciclo["estimatedToDate"]
     cota = (alvo - consumido) / ciclo["restantes"]
     cota_empate = (ciclo["base"] - consumido) / ciclo["restantes"]
-    alvo_txt = (f"Meta: fechar o ciclo {num(META_PCT)}% abaixo de {ciclo['baseLabel']}, "
+    alvo_txt = (f"Meta: fechar o ciclo {num(pct)}% abaixo de {ciclo['baseLabel']}, "
                 f"ou seja, até {num(alvo)} kWh.")
     balance = (f"{num(consumido)} kWh "
                f"{'estimados' if ciclo['semMedicao'] else 'medidos'} "
@@ -189,7 +194,7 @@ def meta(ciclo):
             "destaque": (f"{allowance_label} para bater a meta: {num(cota, 1)} kWh/dia nos "
                          f"{ciclo['restantes']} dias após {dd_mm(ciclo['asOf'])}." if cota >= 0 else
                          f"O acumulado {'estimado' if ciclo['semMedicao'] else 'medido'} "
-                         f"já supera a meta de -{num(META_PCT)}%.")}
+                         f"já supera a meta de -{num(pct)}%.")}
 
 
 def tendencia(daily):

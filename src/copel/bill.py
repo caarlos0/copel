@@ -1,10 +1,13 @@
 """Builds monthly bill payloads and renders them into the HTML template."""
 
+import contextlib
 import datetime
 import json
 import os
 
+from . import aneel
 from .analysis import ciclo_atual
+from .db import connect, stored_ucs
 from .fmt import dd_mm_yyyy, iso_date, parse_brl, to_date
 from .report import daily_series, hourly_days
 
@@ -19,6 +22,28 @@ def render(payload):
         return (template.read()
                 .replace("__PDF_SCRIPT__", shared.read() + "\n" + script.read())
                 .replace("__PAYLOAD__", json.dumps(payload, ensure_ascii=False)))
+
+
+def write(db_path, out_path, flags_path, uc=None):
+    """Build the bill page from the database at `db_path` and write it to
+    `out_path`, for `uc` or every stored UC. ANEEL's tariff flags are refreshed
+    into the `flags_path` cache. Returns (per-UC payloads, flags warning), or
+    (None, None) without writing when there are no bills yet."""
+    with contextlib.closing(connect(db_path)) as con:
+        stored = [uc] if uc else stored_ucs(None, con)
+        if not any(con.execute("SELECT 1 FROM consumo WHERE uc = ? LIMIT 1", (u,)).fetchone()
+                   for u in stored):
+            return None, None
+        flags, warning = aneel.load_flags(flags_path)
+        ucs = [bill_uc(con, u, flags) for u in stored]
+    ucs = [u for u in ucs if u["bills"]]
+    payload = {
+        "generated": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "ucs": ucs,
+    }
+    with open(out_path, "w") as f:
+        f.write(render(payload))
+    return ucs, warning
 
 
 def _period_series(con, uc, start, end):
