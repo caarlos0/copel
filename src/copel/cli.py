@@ -9,6 +9,7 @@ import sys
 from . import aneel, bill, config, report
 from .api import Copel
 from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync
+from .errors import CopelError
 from .fmt import dd_mm_yyyy, num
 
 USAGE = """Usage:
@@ -202,4 +203,7 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "sync"
     if cmd not in COMMANDS:
         raise SystemExit(f"comando desconhecido: {cmd}\n\n{USAGE}")
-    COMMANDS[cmd](Copel())
+    try:
+        COMMANDS[cmd](Copel())
+    except CopelError as e:
+        raise SystemExit(str(e)) from None

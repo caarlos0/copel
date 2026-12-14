@@ -8,6 +8,7 @@ import urllib.request
 
 from .config import (BASE_API, BASE_AUTH, BASE_WWW, BASIC, CPF, PASS,
                      X_API_KEY, cfg, load_state, save_state)
+from .errors import CopelAPIError, CopelAuthError, CopelError
 from .fmt import iso_date, to_date
 
 
@@ -49,7 +50,7 @@ def daily_readings(month, as_of=None):
         solutions = _resolve_dates(numbers, start, end + datetime.timedelta(days=1))
     if len(solutions) != 1:
         dias = ", ".join(f"{n:02d}" for n in numbers)
-        raise SystemExit(
+        raise CopelError(
             f"data da leitura {dias} não é única no ciclo "
             f"{month['mesReferencia']} ({start:%d/%m/%Y}–{end:%d/%m/%Y})")
     for date, day in zip(solutions[0], days):
@@ -99,8 +100,13 @@ class Copel:
         sync would look like a successful one."""
         status, body = self._call(method, url, body, chave)
         if not 200 <= status < 300:
-            raise SystemExit(f"{method} {url} falhou ({status}): {body[:200]}")
-        return json.loads(body)
+            raise CopelAPIError(f"{method} {url} falhou ({status}): {body[:200]}",
+                                status, body[:200])
+        try:
+            return json.loads(body)
+        except ValueError:
+            raise CopelAPIError(f"{method} {url} resposta inválida ({status}): {body[:200]}",
+                                status, body[:200]) from None
 
     def _register(self, device_id):
         """Register a device and return its copelId. A synthetic (random)
@@ -112,7 +118,8 @@ class Copel:
             {"deviceId": device_id, "so": "I", "notificacao": False, "token": ""},
         )
         if not data.get("copelId"):
-            raise SystemExit(f"registro do dispositivo falhou: {json.dumps(data)[:200]}")
+            body = json.dumps(data)[:200]
+            raise CopelAPIError(f"registro do dispositivo falhou: {body}", body=body)
         return data["copelId"]
 
     @property
@@ -140,15 +147,23 @@ class Copel:
     def login(self):
         """Mint a fresh chave-acesso from CPF + password."""
         if not (CPF and PASS):
-            raise SystemExit("Set COPEL_CPF and COPEL_PASSWORD in .env")
+            raise CopelAuthError("Set COPEL_CPF and COPEL_PASSWORD in .env")
         status, body = self._call(
             "POST",
             f"{BASE_AUTH}/auth/authorize",
             {"documento": CPF, "copelId": self.copel_id, "deviceId": self.device_id, "senha": PASS},
         )
-        data = json.loads(body)
-        if status != 200 or not data.get("chaveAcesso"):
-            raise SystemExit(f"login failed ({status}): {body[:200]}")
+        message = f"login failed ({status}): {body[:200]}"
+        if status in (401, 403):
+            raise CopelAuthError(message, status, body[:200])
+        if status != 200:
+            raise CopelAPIError(message, status, body[:200])
+        try:
+            data = json.loads(body)
+        except ValueError:
+            raise CopelAPIError(message, status, body[:200]) from None
+        if not data.get("chaveAcesso"):
+            raise CopelAuthError(message, status, body[:200])
         self._chave = data["chaveAcesso"]
         return data
 

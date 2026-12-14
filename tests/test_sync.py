@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from copel import api, bill, cli, config, db, report
+from copel.errors import CopelError
 
 UC, OTHER = "111111", "222222"
 TODAY = datetime.date(2026, 10, 8)
@@ -201,7 +202,7 @@ class FreshFeedTest(unittest.TestCase):
         ]
         for days, end in cases:
             with self.subTest(days=[d["dataRegistro"] for d in days], end=end), \
-                    self.assertRaisesRegex(SystemExit, "não é única no ciclo"):
+                    self.assertRaisesRegex(CopelError, "não é única no ciclo"):
                 list(api.daily_readings(
                     month(days, start="24/10/2026", end=end, reference="11/2026")))
 
