@@ -359,6 +359,10 @@ Tip: force-close all other apps first — shopping/WhatsApp/etc. bury the signal
   `chaveAcesso` is a JWT `sub: "<cpf>;<copelId>;<sha256 device hash>"`. The
   `(copelId, deviceId)` must be a matched pair from one registration, else
   `0026 "Identificador Copel e dispositivo não conferem"`.
+- **Login failures are `401`** with a business code in the body (observed
+  14/12/2026): wrong password `2121 "Senha inválida."`, unknown CPF `2122
+  "Cadastro não autenticado, ..."`. A single wrong attempt did not lock the
+  account. The library maps 401/403 on login to `CopelAuthError`.
 
 ## Gotchas and dead ends
 
