@@ -182,7 +182,7 @@ class Copel:
     def login(self):
         """Mint a fresh chave-acesso from CPF + password."""
         if not (self._cpf and self._password):
-            raise CopelAuthError("CPF and password are required")
+            raise CopelAuthError("CPF e senha são obrigatórios")
         status, body = self._call(
             "POST",
             f"{BASE_AUTH}/auth/authorize",

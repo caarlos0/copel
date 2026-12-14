@@ -199,7 +199,7 @@ class CliErrorTest(unittest.TestCase):
         self.assertEqual(code, "login failed (401): no")
 
     def test_missing_credentials_keep_the_dotenv_hint(self):
-        code = self.run_main(CopelAuthError("CPF and password are required"), {})
+        code = self.run_main(CopelAuthError("CPF e senha são obrigatórios"), {})
         self.assertEqual(code, "Set COPEL_CPF and COPEL_PASSWORD in .env")
 
 
