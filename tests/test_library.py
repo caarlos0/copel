@@ -131,6 +131,18 @@ class ErrorTest(unittest.TestCase):
         self.assertEqual(ctx.exception.body, "<html>boom</html>")
         self.assertIn("falhou (500)", str(ctx.exception))
 
+    def test_year_without_billing_data_is_empty_not_an_error(self):
+        url = f"{api.BASE_API}/grafico-consumo/uc/111?anoReferencia="
+        c = self.client({
+            AUTH: (200, json.dumps({"chaveAcesso": "k"})),
+            url + "2025": (444, '{"codigo":"RGC03","mensagem":"Sem dados de faturamento '
+                                'para o período informado"}'),
+            url + "2024": (444, '{"codigo":"XYZ","mensagem":"outro erro"}'),
+        })
+        self.assertEqual(c.consumo_ano("111", 2025), [])
+        with self.assertRaises(CopelAPIError):
+            c.consumo_ano("111", 2024)
+
     def test_login_server_error_with_html_body_raises_api_error(self):
         c = self.client({AUTH: (500, "<html>boom</html>")})
         with self.assertRaises(CopelAPIError) as ctx:

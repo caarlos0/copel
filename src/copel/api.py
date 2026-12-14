@@ -220,12 +220,22 @@ class Copel:
         return self._json("GET", f"{BASE_API}/grafico-consumo/anos-filtro?uc={uc}", chave=self.chave)
 
     def consumo_ano(self, uc, ano):
-        """Monthly consumption, including recent nested daily/hourly readings."""
-        return self._json(
-            "GET",
-            f"{BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
-            chave=self.chave,
-        ).get("dadosConsumo", [])
+        """Monthly consumption, including recent nested daily/hourly readings.
+
+        `anos-filtro` can list a year this UC has no invoice in, which answers
+        444 RGC03 "Sem dados de faturamento para o período informado." That is
+        an empty year, not a failure, so it comes back as an empty list."""
+        try:
+            data = self._json(
+                "GET",
+                f"{BASE_API}/grafico-consumo/uc/{uc}?anoReferencia={ano}",
+                chave=self.chave,
+            )
+        except CopelAPIError as e:
+            if e.status == 444 and '"RGC03"' in (e.body or ""):
+                return []
+            raise
+        return data.get("dadosConsumo", [])
 
     def consumo_diario(self, uc):
         """Per-day kWh for the current billing cycle. Returns a list of
