@@ -9,7 +9,7 @@ import sys
 
 from . import bill, config, report
 from .api import Copel
-from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync
+from .db import cobertura_ciclos, connect, save_hours, stored_ucs, sync_path
 from .errors import CopelAuthError, CopelError
 from .fmt import dd_mm_yyyy, num
 
@@ -49,8 +49,9 @@ def client():
 
 
 def cmd_sync(c):
+    s = sync_path(c, config.DB_PATH)
+    ucs = s.ucs
     con = connect(config.DB_PATH)
-    ucs, (m_ins, m_upd), (d_ins, d_upd, d_feed), h_days = sync(c, con)
     months = con.execute("SELECT COUNT(*) FROM consumo").fetchone()[0]
     days = con.execute("SELECT COUNT(*) FROM consumo_dia").fetchone()[0]
     last_day = con.execute("SELECT MAX(data) FROM consumo_dia").fetchone()[0]
@@ -59,11 +60,13 @@ def cmd_sync(c):
     avisos = [(uc, c) for uc in ucs for c in cobertura_ciclos(con, uc) if not c["completo"]]
     con.close()
     print(f"UCs sincronizadas: {', '.join(ucs)}")
-    print(f"mensal:  +{m_ins} novos, {m_upd} atualizados ({months} no total)")
-    print(f"diário:  +{d_ins} novos, {d_upd} atualizados ({days} no total, último {last_day})")
-    print(f"horário: +{h_days} dias novos ({hours} horas em {hour_days} dias)")
+    print(f"mensal:  +{s.monthly_inserted} novos, {s.monthly_updated} atualizados "
+          f"({months} no total)")
+    print(f"diário:  +{s.daily_inserted} novos, {s.daily_updated} atualizados "
+          f"({days} no total, último {last_day})")
+    print(f"horário: +{s.hourly_days} dias novos ({hours} horas em {hour_days} dias)")
     print(f"banco: {config.DB_PATH}")
-    if not d_feed:
+    if not s.daily_feed:
         print("\naviso: nenhum dia veio do feed diário, nem do ciclo aberto nem do\n"
               "  histórico. Verifique o login e a conectividade.")
     if avisos:
